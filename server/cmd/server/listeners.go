@@ -255,6 +255,15 @@ func registerListeners(bus *events.Bus, b realtime.Broadcaster, audience *issueA
 				}
 			}
 			b.BroadcastToWorkspace(e.WorkspaceID, data)
+			// A removed member's open sockets would otherwise keep receiving
+			// workspace events until they reconnect (the connect-time
+			// membership check is the only other gate). Close them, after the
+			// member:removed frame above so their client still learns why.
+			if e.Type == protocol.EventMemberRemoved {
+				if uid := removedMemberUserID(e.Payload); uid != "" {
+					b.BroadcastToScope(realtime.ScopeMember, realtime.MemberScopeID(e.WorkspaceID, uid), realtime.MemberRevokedFrame())
+				}
+			}
 		} else if strings.HasPrefix(e.Type, "daemon:") {
 			realtime.M.RecordEvent(e.Type)
 			b.Broadcast(data)
@@ -264,8 +273,7 @@ func registerListeners(bus *events.Bus, b realtime.Broadcaster, audience *issueA
 }
 
 // fanoutIssueEvent delivers an issue-scoped event only to members who can see
-// the issue — the WebSocket side of the non-owner visibility gate. When every
-// member can see it, the plain workspace broadcast is used. Members the event
+// the issue — the WebSocket side of the non-owner visibility gate. Members the event
 // just took off the issue get an issue:deleted frame instead, so their client
 // evicts an issue it may no longer show.
 func fanoutIssueEvent(b realtime.Broadcaster, audience *issueAudience, e events.Event, route issueEventRouting, data []byte) {
@@ -287,11 +295,10 @@ func fanoutIssueEvent(b realtime.Broadcaster, audience *issueAudience, e events.
 		route.issueID = issueID
 	}
 	fresh := e.Type == protocol.EventIssueCreated || e.Type == protocol.EventIssueUpdated
+	// Always per member, even when everyone can see the issue: the member
+	// list comes from the database, so a removed member whose socket is still
+	// in the workspace room is never addressed.
 	who := audience.resolve(ctx, e.WorkspaceID, route.issueID, fresh)
-	if who.all {
-		b.BroadcastToWorkspace(e.WorkspaceID, data)
-		return
-	}
 	can := make(map[string]bool, len(who.members))
 	for _, uid := range who.members {
 		can[uid] = true
@@ -317,4 +324,14 @@ func fanoutIssueEvent(b realtime.Broadcaster, audience *issueAudience, e events.
 		sent[uid] = true
 		b.BroadcastToScope(realtime.ScopeMember, realtime.MemberScopeID(e.WorkspaceID, uid), evict)
 	}
+}
+
+// removedMemberUserID reads user_id from a member:removed payload.
+func removedMemberUserID(payload any) string {
+	m, ok := payload.(map[string]any)
+	if !ok {
+		return ""
+	}
+	uid, _ := m["user_id"].(string)
+	return uid
 }

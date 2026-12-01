@@ -1,5 +1,7 @@
 package realtime
 
+import "encoding/json"
+
 // Scope types recognised by the broadcaster. Producers and consumers should
 // use these constants rather than raw strings so a typo can never silently
 // route an event to a non-existent room.
@@ -22,6 +24,29 @@ const (
 // MemberScopeID is the ScopeMember id for a user in a workspace.
 func MemberScopeID(workspaceID, userID string) string {
 	return workspaceID + ":" + userID
+}
+
+// MemberRevokedType is the control frame type that, sent to a member scope,
+// closes that member's connections to the workspace (they were removed from
+// it). It is consumed by the Hub and never delivered to a client.
+const MemberRevokedType = "member:revoked"
+
+// MemberRevokedFrame builds the control frame for MemberRevokedType.
+func MemberRevokedFrame() []byte {
+	return []byte(`{"type":"` + MemberRevokedType + `"}`)
+}
+
+// isMemberRevokedFrame reports whether a member-scope message is the revoke
+// control frame. Real event frames are larger and never carry this type; the
+// size bound keeps the check from parsing every event.
+func isMemberRevokedFrame(message []byte) bool {
+	if len(message) > 256 {
+		return false
+	}
+	var f struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(message, &f) == nil && f.Type == MemberRevokedType
 }
 
 // Broadcaster is the abstraction every realtime event producer should depend

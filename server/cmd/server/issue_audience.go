@@ -42,10 +42,7 @@ type issueAudience struct {
 }
 
 type audienceEntry struct {
-	// all: every member of the workspace can see the issue — use the plain
-	// workspace broadcast.
-	all     bool
-	members []string // user ids who can see the issue (when !all)
+	members []string // user ids who can see the issue
 	expires time.Time
 }
 
@@ -135,10 +132,7 @@ func (a *issueAudience) resolve(ctx context.Context, workspaceID, issueID string
 		}
 		visible = append(visible, util.UUIDToString(m.UserID))
 	}
-	entry.all = len(visible) == len(members)
-	if !entry.all {
-		entry.members = visible
-	}
+	entry.members = visible
 
 	a.mu.Lock()
 	if a.gen[workspaceID] == startGen {

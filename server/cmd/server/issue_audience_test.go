@@ -239,3 +239,29 @@ func TestIssueAudience_ForgetBeatsInFlightResolve(t *testing.T) {
 		t.Fatal("stale audience was cached after a concurrent forget")
 	}
 }
+
+// Removing a member closes their open sockets (after the member:removed frame
+// itself goes out), and issue events never take the workspace-room shortcut.
+func TestRegisterListeners_MemberRemovedRevokesSockets(t *testing.T) {
+	fb := &fakeBroadcaster{}
+	bus := events.New()
+	registerListeners(bus, fb, newIssueAudience(db.New(testPool)))
+	removed := "66666666-6666-4666-8666-666666666666"
+	bus.Publish(events.Event{
+		Type: protocol.EventMemberRemoved, WorkspaceID: testWorkspaceID,
+		Payload: map[string]any{"user_id": removed, "workspace_id": testWorkspaceID},
+	})
+	if len(fb.workspaceCalls) != 1 {
+		t.Fatalf("member:removed should still reach the workspace, got %d broadcasts", len(fb.workspaceCalls))
+	}
+	revoked := false
+	for _, c := range fb.scopeCalls {
+		if c.scopeType == realtime.ScopeMember && c.scopeID == realtime.MemberScopeID(testWorkspaceID, removed) &&
+			string(c.msg) == string(realtime.MemberRevokedFrame()) {
+			revoked = true
+		}
+	}
+	if !revoked {
+		t.Fatalf("no revoke frame sent to the removed member's scope: %+v", fb.scopeCalls)
+	}
+}

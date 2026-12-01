@@ -443,3 +443,30 @@ func TestHub_MemberScopeAutoJoined(t *testing.T) {
 		t.Fatalf("received another member's frame: %s", got)
 	}
 }
+
+// The member-revoked control frame closes the member's connections instead
+// of being delivered.
+func TestHub_MemberRevokedClosesConnection(t *testing.T) {
+	hub, server := newTestHub(t)
+	defer server.Close()
+
+	conn := connectWS(t, server)
+	defer conn.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	hub.BroadcastToScope(ScopeMember, MemberScopeID(testWorkspaceID, testUserID), MemberRevokedFrame())
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for {
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			break // closed, as expected
+		}
+		if strings.Contains(string(msg), MemberRevokedType) {
+			t.Fatalf("revoke control frame was delivered to the client: %s", msg)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := totalClients(hub); n != 0 {
+		t.Fatalf("expected the revoked connection to be dropped, %d clients remain", n)
+	}
+}
