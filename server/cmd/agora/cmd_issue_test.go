@@ -2107,3 +2107,25 @@ func TestValidIssueStatuses(t *testing.T) {
 		t.Errorf("validIssueStatuses has %d entries, expected %d", len(validIssueStatuses), len(expected))
 	}
 }
+
+func TestMergeAssigneeIDs(t *testing.T) {
+	cases := []struct {
+		name                 string
+		current, add, remove []string
+		want                 []string
+	}{
+		{"add keeps current order", []string{"a"}, []string{"b"}, nil, []string{"a", "b"}},
+		{"no duplicates", []string{"a", "b"}, []string{"a", "c", "c"}, nil, []string{"a", "b", "c"}},
+		{"remove", []string{"a", "b"}, nil, []string{"a"}, []string{"b"}},
+		{"remove wins over add", []string{"a"}, []string{"b"}, []string{"b"}, []string{"a"}},
+		{"emptied set is an empty list, not nil", []string{"a"}, nil, []string{"a"}, []string{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mergeAssigneeIDs(tc.current, tc.add, tc.remove)
+			if got == nil || strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("mergeAssigneeIDs = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}

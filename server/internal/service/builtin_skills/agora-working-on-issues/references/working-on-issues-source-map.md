@@ -111,6 +111,16 @@ issue fires the agent immediately; `--status backlog` parks it with the assignee
 set but no trigger. Promoting `backlog → todo` later fires it then (update path,
 line 2537).
 
+## Additional assignees (`--add-assignee` / `--remove-assignee`)
+
+| Behavior | File:line |
+|---|---|
+| Flags on `issue create` / `issue update` | `server/cmd/agora/cmd_issue.go:316,335-336` |
+| Create sends `additional_assignee_ids` | `server/cmd/agora/cmd_issue.go:756-761` |
+| Update reads the current set, applies add/remove, sends the full set | `server/cmd/agora/cmd_issue.go:947-954`, `nextAdditionalAssignees` at `:2079` |
+| Names resolve to members only (`resolveMemberIDs`) | `server/cmd/agora/cmd_issue.go:2056` |
+| Server: members only, deduped, primary excluded, max 20; update REPLACES the set | `server/internal/handler/issue_assignee.go` (`parseAdditionalAssignees`, `reconcileAdditionalAssignees`) |
+
 ## `agora issue escalate` — stop and ask a human
 
 Design: `docs/orchestration-upgrade-plan.md` §B1 (state machine) and §B2
@@ -179,6 +189,7 @@ grep -n 'extractIdentifiers(\|extractClosingIdentifiers(\|derivePRState(' intern
 grep -n 'prevIssue.Status == "backlog"\|func (h \*Handler) shouldEnqueueAgentTask' internal/handler/issue.go
 grep -n 'func notifyParentOfChildDone'       internal/handler/issue_child_done.go
 grep -n 'issueEscalateCmd\|func runIssueEscalate' cmd/agora/cmd_issue.go
+grep -n 'add-assignee\|remove-assignee\|func resolveMemberIDs\|func nextAdditionalAssignees' cmd/agora/cmd_issue.go
 grep -n 'RaiseEscalation\|ResolveEscalation\|ListIssueEscalations' cmd/server/router.go internal/handler/escalation.go
 grep -n 'func (s \*TaskService) MarkTaskWaitingHuman\|func (s \*TaskService) ResumeEscalatedTask' internal/service/task.go
 grep -n 'When You Are Stuck'                 internal/daemon/execenv/runtime_config.go

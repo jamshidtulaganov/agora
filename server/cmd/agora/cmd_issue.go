@@ -313,6 +313,7 @@ func init() {
 	issueCreateCmd.Flags().String("priority", "", "Issue priority")
 	issueCreateCmd.Flags().String("assignee", "", "Assignee name (member, agent, or squad; fuzzy match)")
 	issueCreateCmd.Flags().String("assignee-id", "", "Assignee UUID — member, agent, or squad (mutually exclusive with --assignee)")
+	issueCreateCmd.Flags().StringSlice("add-assignee", nil, "Extra member who shares the issue with the assignee (name or UUID; repeatable)")
 	issueCreateCmd.Flags().String("parent", "", "Parent issue ID")
 	issueCreateCmd.Flags().String("project", "", "Project ID")
 	issueCreateCmd.Flags().String("start-date", "", "Start date (calendar day, YYYY-MM-DD)")
@@ -331,6 +332,8 @@ func init() {
 	issueUpdateCmd.Flags().String("priority", "", "New priority")
 	issueUpdateCmd.Flags().String("assignee", "", "New assignee name (member, agent, or squad; fuzzy match)")
 	issueUpdateCmd.Flags().String("assignee-id", "", "New assignee UUID — member, agent, or squad (mutually exclusive with --assignee)")
+	issueUpdateCmd.Flags().StringSlice("add-assignee", nil, "Add a member who shares the issue with the assignee (name or UUID; repeatable)")
+	issueUpdateCmd.Flags().StringSlice("remove-assignee", nil, "Remove a member from the issue's additional assignees (name or UUID; repeatable)")
 	issueUpdateCmd.Flags().String("project", "", "Project ID")
 	issueUpdateCmd.Flags().String("start-date", "", "New start date (calendar day, YYYY-MM-DD; pass empty string to clear)")
 	issueUpdateCmd.Flags().String("due-date", "", "New due date (calendar day, YYYY-MM-DD)")
@@ -750,6 +753,13 @@ func runIssueCreate(cmd *cobra.Command, _ []string) error {
 		body["assignee_type"] = aType
 		body["assignee_id"] = aID
 	}
+	if names, _ := cmd.Flags().GetStringSlice("add-assignee"); len(names) > 0 {
+		ids, err := resolveMemberIDs(ctx, client, names)
+		if err != nil {
+			return err
+		}
+		body["additional_assignee_ids"] = ids
+	}
 
 	// Quick-create stamp: when the daemon sets AGORA_QUICK_CREATE_TASK_ID
 	// before invoking the agent, the agent's `agora issue create` call
@@ -933,6 +943,15 @@ func runIssueUpdate(cmd *cobra.Command, args []string) error {
 			}
 			body["parent_issue_id"] = parent.ID
 		}
+	}
+	add, _ := cmd.Flags().GetStringSlice("add-assignee")
+	remove, _ := cmd.Flags().GetStringSlice("remove-assignee")
+	if len(add) > 0 || len(remove) > 0 {
+		ids, err := nextAdditionalAssignees(ctx, client, issueRef.ID, add, remove)
+		if err != nil {
+			return err
+		}
+		body["additional_assignee_ids"] = ids
 	}
 
 	if len(body) == 0 {
@@ -2026,4 +2045,70 @@ func truncateID(id string) string {
 		return string(runes[:8])
 	}
 	return id
+}
+
+// memberKinds limits name resolution to workspace members: additional
+// assignees are people only (the primary assignee covers agents and squads).
+var memberKinds = assigneeKinds{member: true}
+
+// resolveMemberIDs turns member names or UUIDs into user ids, in order,
+// without duplicates.
+func resolveMemberIDs(ctx context.Context, client *cli.APIClient, names []string) ([]string, error) {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		_, id, err := resolveAssignee(ctx, client, name, memberKinds)
+		if err != nil {
+			return nil, fmt.Errorf("resolve member %q: %w", name, err)
+		}
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// nextAdditionalAssignees reads the issue's current additional assignees and
+// applies --add-assignee / --remove-assignee to them. The server REPLACES the
+// set with what it is sent, so the CLI must start from the current list.
+func nextAdditionalAssignees(ctx context.Context, client *cli.APIClient, issueID string, add, remove []string) ([]string, error) {
+	var issue struct {
+		AdditionalAssigneeIDs []string `json:"additional_assignee_ids"`
+	}
+	if err := client.GetJSON(ctx, "/api/issues/"+issueID, &issue); err != nil {
+		return nil, fmt.Errorf("read issue: %w", err)
+	}
+	addIDs, err := resolveMemberIDs(ctx, client, add)
+	if err != nil {
+		return nil, err
+	}
+	removeIDs, err := resolveMemberIDs(ctx, client, remove)
+	if err != nil {
+		return nil, err
+	}
+	return mergeAssigneeIDs(issue.AdditionalAssigneeIDs, addIDs, removeIDs), nil
+}
+
+// mergeAssigneeIDs keeps current order, appends new ids, then drops removed
+// ones. Never nil, so an emptied set is sent as [] (clear), not omitted.
+func mergeAssigneeIDs(current, add, remove []string) []string {
+	drop := map[string]bool{}
+	for _, id := range remove {
+		drop[id] = true
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, id := range append(append([]string{}, current...), add...) {
+		if drop[id] || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
 }
