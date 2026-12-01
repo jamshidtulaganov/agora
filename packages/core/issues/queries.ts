@@ -8,7 +8,7 @@ import type {
   ListIssuesParams,
   ListIssuesCache,
 } from "../types";
-import { BOARD_STATUSES } from "./config";
+import { BOARD_STATUSES, STATUS_ORDER } from "./config";
 
 export interface IssueSortParam {
   sort_by?: ListIssuesParams["sort_by"];
@@ -140,24 +140,32 @@ export const ISSUE_PAGE_SIZE = 50;
 /** Statuses the issues/my-issues pages paginate. Cancelled is intentionally excluded — it has never been surfaced in the list/board views. */
 export const PAGINATED_STATUSES: readonly IssueStatus[] = BOARD_STATUSES;
 
-/** Flatten a bucketed response to a single Issue[] for consumers that want the whole list. */
+/**
+ * Flatten a bucketed response to a single Issue[] for consumers that want the
+ * whole list. Walks every bucket the cache holds, in status order — a project
+ * that shows Cancelled loads that bucket too.
+ */
 export function flattenIssueBuckets(data: ListIssuesCache) {
   const out = [];
-  for (const status of PAGINATED_STATUSES) {
+  for (const status of STATUS_ORDER) {
     const bucket = data.byStatus[status];
     if (bucket) out.push(...bucket.issues);
   }
   return out;
 }
 
-async function fetchFirstPages(filter: MyIssuesFilter = {}, sort?: IssueSortParam): Promise<ListIssuesCache> {
+async function fetchFirstPages(
+  filter: MyIssuesFilter = {},
+  sort?: IssueSortParam,
+  statuses: readonly IssueStatus[] = PAGINATED_STATUSES,
+): Promise<ListIssuesCache> {
   const responses = await Promise.all(
-    PAGINATED_STATUSES.map((status) =>
+    statuses.map((status) =>
       api.listIssues({ status, limit: ISSUE_PAGE_SIZE, offset: 0, ...sort, ...filter }),
     ),
   );
   const byStatus: ListIssuesCache["byStatus"] = {};
-  PAGINATED_STATUSES.forEach((status, i) => {
+  statuses.forEach((status, i) => {
     const res = responses[i]!;
     byStatus[status] = { issues: res.issues, total: res.total };
   });
@@ -313,13 +321,19 @@ export function myIssueListOptions(
   // is ignored.
   userId?: string,
   sort?: IssueSortParam,
+  /**
+   * Status buckets to load (default: the board statuses). The statuses are
+   * not part of the cache key, so a caller loading a different set MUST use
+   * a distinct `scope` — load-more and cache updates find the cache by scope.
+   */
+  statuses?: readonly IssueStatus[],
 ) {
   return queryOptions({
     queryKey: issueKeys.myListSorted(wsId, scope, filter, sort),
     queryFn: () =>
       scope === "all" && userId
         ? fetchAllMyFirstPages(userId, sort)
-        : fetchFirstPages(filter, sort),
+        : fetchFirstPages(filter, sort, statuses),
     select: flattenIssueBuckets,
     placeholderData: keepPreviousData,
   });

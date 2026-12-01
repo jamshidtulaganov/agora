@@ -175,7 +175,7 @@ INSERT INTO issue (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
     $16, $17, $18
-) RETURNING id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, archived_at
+) RETURNING id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, archived_at, custom_status_id
 `
 
 type CreateIssueImportedParams struct {
@@ -252,6 +252,7 @@ func (q *Queries) CreateIssueImported(ctx context.Context, arg CreateIssueImport
 		&i.StartDate,
 		&i.Metadata,
 		&i.ArchivedAt,
+		&i.CustomStatusID,
 	)
 	return i, err
 }
@@ -274,7 +275,7 @@ func (q *Queries) DeleteImportConnection(ctx context.Context, arg DeleteImportCo
 }
 
 const findIssueByExternalRef = `-- name: FindIssueByExternalRef :one
-SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, archived_at FROM issue
+SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, archived_at, custom_status_id FROM issue
 WHERE workspace_id = $1
   AND metadata -> 'external_ref' IS NOT NULL
   AND metadata -> 'external_ref' ->> 'source' = $2::text
@@ -319,6 +320,7 @@ func (q *Queries) FindIssueByExternalRef(ctx context.Context, arg FindIssueByExt
 		&i.StartDate,
 		&i.Metadata,
 		&i.ArchivedAt,
+		&i.CustomStatusID,
 	)
 	return i, err
 }
@@ -846,7 +848,7 @@ UPDATE issue SET
     metadata = $13,
     updated_at = $14
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, archived_at
+RETURNING id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, archived_at, custom_status_id
 `
 
 type UpdateIssueImportedParams struct {
@@ -922,6 +924,7 @@ func (q *Queries) UpdateIssueImported(ctx context.Context, arg UpdateIssueImport
 		&i.StartDate,
 		&i.Metadata,
 		&i.ArchivedAt,
+		&i.CustomStatusID,
 	)
 	return i, err
 }

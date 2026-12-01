@@ -12,6 +12,8 @@ export interface CreateIssueRequest {
   assignee_id?: string;
   /** Extra member assignees (user ids) beside the primary assignee. */
   additional_assignee_ids?: string[];
+  /** Create the issue in one of its project's custom statuses. */
+  custom_status_id?: string;
   parent_issue_id?: string;
   project_id?: string;
   start_date?: string;
@@ -34,6 +36,8 @@ export interface UpdateIssueRequest {
   assignee_id?: string | null;
   /** Replaces the issue's extra member assignees (user ids). Omit to keep. */
   additional_assignee_ids?: string[];
+  /** Move into a project custom status (status follows its base); null clears it. */
+  custom_status_id?: string | null;
   position?: number;
   start_date?: string | null;
   due_date?: string | null;

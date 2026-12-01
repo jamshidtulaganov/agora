@@ -1,4 +1,5 @@
 import type { TaskExecutionLevelPreference } from "./orchestration";
+import type { IssueStatus } from "./issue";
 
 export type ProjectStatus = "planned" | "in_progress" | "paused" | "completed" | "cancelled";
 
@@ -227,4 +228,36 @@ export interface UpdateProjectResourceRequest {
 export interface ListProjectResourcesResponse {
   resources: ProjectResource[];
   total: number;
+}
+
+// ---------------------------------------------------------------------------
+// Per-project issue statuses (GET /api/projects/{id}/statuses)
+// ---------------------------------------------------------------------------
+
+/** A built-in issue status as configured on one project. */
+export interface ProjectBuiltinStatus {
+  status: IssueStatus;
+  /** Shown on the project's board and in its status pickers. */
+  visible: boolean;
+  /** Blocked / Cancelled: hidden by default, an admin can show them. */
+  optional: boolean;
+}
+
+/**
+ * A custom status an admin added to a project. It sits on a built-in base
+ * status: an issue in it has `status === base_status`, and agents, QA and
+ * automations act on that base.
+ */
+export interface ProjectCustomStatus {
+  id: string;
+  project_id: string;
+  name: string;
+  base_status: IssueStatus;
+  position: number;
+}
+
+export interface ProjectStatusSet {
+  builtin: ProjectBuiltinStatus[];
+  custom: ProjectCustomStatus[];
+  can_manage: boolean;
 }

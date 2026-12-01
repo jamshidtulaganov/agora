@@ -81,31 +81,38 @@ type IssueResponse struct {
 	// Labels: absent = "not loaded on this path, keep the cached value";
 	// non-nil (incl. empty) = authoritative.
 	AdditionalAssigneeIDs *[]string `json:"additional_assignee_ids,omitempty"`
+	// CustomStatusID is the project's custom status the issue is in (see
+	// project_status), or null. When set, Status holds its base status, which
+	// is what agents, QA and automations act on. Always emitted: every issue
+	// read path selects the column, so null is authoritative ("no custom
+	// status") rather than "not loaded".
+	CustomStatusID *string `json:"custom_status_id"`
 }
 
 func issueToResponse(i db.Issue, issuePrefix string) IssueResponse {
 	identifier := issuePrefix + "-" + strconv.Itoa(int(i.Number))
 	return IssueResponse{
-		ID:            uuidToString(i.ID),
-		WorkspaceID:   uuidToString(i.WorkspaceID),
-		Number:        i.Number,
-		Identifier:    identifier,
-		Title:         i.Title,
-		Description:   textToPtr(i.Description),
-		Status:        i.Status,
-		Priority:      i.Priority,
-		AssigneeType:  textToPtr(i.AssigneeType),
-		AssigneeID:    uuidToPtr(i.AssigneeID),
-		CreatorType:   i.CreatorType,
-		CreatorID:     uuidToString(i.CreatorID),
-		ParentIssueID: uuidToPtr(i.ParentIssueID),
-		ProjectID:     uuidToPtr(i.ProjectID),
-		Position:      i.Position,
-		StartDate:     dateToPtr(i.StartDate),
-		DueDate:       dateToPtr(i.DueDate),
-		CreatedAt:     timestampToString(i.CreatedAt),
-		UpdatedAt:     timestampToString(i.UpdatedAt),
-		Metadata:      parseIssueMetadata(i.Metadata),
+		ID:             uuidToString(i.ID),
+		WorkspaceID:    uuidToString(i.WorkspaceID),
+		Number:         i.Number,
+		Identifier:     identifier,
+		Title:          i.Title,
+		Description:    textToPtr(i.Description),
+		Status:         i.Status,
+		Priority:       i.Priority,
+		AssigneeType:   textToPtr(i.AssigneeType),
+		AssigneeID:     uuidToPtr(i.AssigneeID),
+		CreatorType:    i.CreatorType,
+		CreatorID:      uuidToString(i.CreatorID),
+		ParentIssueID:  uuidToPtr(i.ParentIssueID),
+		ProjectID:      uuidToPtr(i.ProjectID),
+		Position:       i.Position,
+		StartDate:      dateToPtr(i.StartDate),
+		DueDate:        dateToPtr(i.DueDate),
+		CreatedAt:      timestampToString(i.CreatedAt),
+		UpdatedAt:      timestampToString(i.UpdatedAt),
+		Metadata:       parseIssueMetadata(i.Metadata),
+		CustomStatusID: uuidToPtr(i.CustomStatusID),
 	}
 }
 
@@ -113,26 +120,27 @@ func issueToResponse(i db.Issue, issuePrefix string) IssueResponse {
 func issueListRowToResponse(i db.ListIssuesRow, issuePrefix string) IssueResponse {
 	identifier := issuePrefix + "-" + strconv.Itoa(int(i.Number))
 	return IssueResponse{
-		ID:            uuidToString(i.ID),
-		WorkspaceID:   uuidToString(i.WorkspaceID),
-		Number:        i.Number,
-		Identifier:    identifier,
-		Title:         i.Title,
-		Description:   textToPtr(i.Description),
-		Status:        i.Status,
-		Priority:      i.Priority,
-		AssigneeType:  textToPtr(i.AssigneeType),
-		AssigneeID:    uuidToPtr(i.AssigneeID),
-		CreatorType:   i.CreatorType,
-		CreatorID:     uuidToString(i.CreatorID),
-		ParentIssueID: uuidToPtr(i.ParentIssueID),
-		ProjectID:     uuidToPtr(i.ProjectID),
-		Position:      i.Position,
-		StartDate:     dateToPtr(i.StartDate),
-		DueDate:       dateToPtr(i.DueDate),
-		CreatedAt:     timestampToString(i.CreatedAt),
-		UpdatedAt:     timestampToString(i.UpdatedAt),
-		Metadata:      parseIssueMetadata(i.Metadata),
+		ID:             uuidToString(i.ID),
+		WorkspaceID:    uuidToString(i.WorkspaceID),
+		Number:         i.Number,
+		Identifier:     identifier,
+		Title:          i.Title,
+		Description:    textToPtr(i.Description),
+		Status:         i.Status,
+		Priority:       i.Priority,
+		AssigneeType:   textToPtr(i.AssigneeType),
+		AssigneeID:     uuidToPtr(i.AssigneeID),
+		CreatorType:    i.CreatorType,
+		CreatorID:      uuidToString(i.CreatorID),
+		ParentIssueID:  uuidToPtr(i.ParentIssueID),
+		ProjectID:      uuidToPtr(i.ProjectID),
+		Position:       i.Position,
+		StartDate:      dateToPtr(i.StartDate),
+		DueDate:        dateToPtr(i.DueDate),
+		CreatedAt:      timestampToString(i.CreatedAt),
+		UpdatedAt:      timestampToString(i.UpdatedAt),
+		Metadata:       parseIssueMetadata(i.Metadata),
+		CustomStatusID: uuidToPtr(i.CustomStatusID),
 	}
 }
 
@@ -191,26 +199,27 @@ func (h *Handler) sprintIdsByIssue(ctx context.Context, issueIDs []pgtype.UUID) 
 func openIssueRowToResponse(i db.ListOpenIssuesRow, issuePrefix string) IssueResponse {
 	identifier := issuePrefix + "-" + strconv.Itoa(int(i.Number))
 	return IssueResponse{
-		ID:            uuidToString(i.ID),
-		WorkspaceID:   uuidToString(i.WorkspaceID),
-		Number:        i.Number,
-		Identifier:    identifier,
-		Title:         i.Title,
-		Description:   textToPtr(i.Description),
-		Status:        i.Status,
-		Priority:      i.Priority,
-		AssigneeType:  textToPtr(i.AssigneeType),
-		AssigneeID:    uuidToPtr(i.AssigneeID),
-		CreatorType:   i.CreatorType,
-		CreatorID:     uuidToString(i.CreatorID),
-		ParentIssueID: uuidToPtr(i.ParentIssueID),
-		ProjectID:     uuidToPtr(i.ProjectID),
-		Position:      i.Position,
-		StartDate:     dateToPtr(i.StartDate),
-		DueDate:       dateToPtr(i.DueDate),
-		CreatedAt:     timestampToString(i.CreatedAt),
-		UpdatedAt:     timestampToString(i.UpdatedAt),
-		Metadata:      parseIssueMetadata(i.Metadata),
+		ID:             uuidToString(i.ID),
+		WorkspaceID:    uuidToString(i.WorkspaceID),
+		Number:         i.Number,
+		Identifier:     identifier,
+		Title:          i.Title,
+		Description:    textToPtr(i.Description),
+		Status:         i.Status,
+		Priority:       i.Priority,
+		AssigneeType:   textToPtr(i.AssigneeType),
+		AssigneeID:     uuidToPtr(i.AssigneeID),
+		CreatorType:    i.CreatorType,
+		CreatorID:      uuidToString(i.CreatorID),
+		ParentIssueID:  uuidToPtr(i.ParentIssueID),
+		ProjectID:      uuidToPtr(i.ProjectID),
+		Position:       i.Position,
+		StartDate:      dateToPtr(i.StartDate),
+		DueDate:        dateToPtr(i.DueDate),
+		CreatedAt:      timestampToString(i.CreatedAt),
+		UpdatedAt:      timestampToString(i.UpdatedAt),
+		Metadata:       parseIssueMetadata(i.Metadata),
+		CustomStatusID: uuidToPtr(i.CustomStatusID),
 	}
 }
 
@@ -599,7 +608,7 @@ func buildSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, 
 	query := fmt.Sprintf(`SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority,
 		i.assignee_type, i.assignee_id, i.creator_type, i.creator_id,
 		i.parent_issue_id, i.acceptance_criteria, i.context_refs, i.position,
-		i.start_date, i.due_date, i.created_at, i.updated_at, i.number, i.project_id,
+		i.start_date, i.due_date, i.created_at, i.updated_at, i.number, i.project_id, i.custom_status_id,
 		COUNT(*) OVER() AS total_count,
 		%s AS match_source,
 		%s AS matched_comment_content
@@ -693,6 +702,7 @@ func (h *Handler) SearchIssues(w http.ResponseWriter, r *http.Request) {
 			&sr.issue.UpdatedAt,
 			&sr.issue.Number,
 			&sr.issue.ProjectID,
+			&sr.issue.CustomStatusID,
 			&sr.totalCount,
 			&sr.matchSource,
 			&sr.matchedCommentContent,
@@ -1133,7 +1143,7 @@ func (h *Handler) ListIssues(w http.ResponseWriter, r *http.Request) {
 
 	query := fmt.Sprintf(`SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority,
        i.assignee_type, i.assignee_id, i.creator_type, i.creator_id,
-       i.parent_issue_id, i.position, i.start_date, i.due_date, i.created_at, i.updated_at, i.number, i.project_id, i.metadata
+       i.parent_issue_id, i.position, i.start_date, i.due_date, i.created_at, i.updated_at, i.number, i.project_id, i.metadata, i.custom_status_id
 FROM issue i
 WHERE %s
 ORDER BY %s
@@ -1170,6 +1180,7 @@ LIMIT %s OFFSET %s`, whereSql, orderBy, limitRef, offsetRef)
 			&row.Number,
 			&row.ProjectID,
 			&row.Metadata,
+			&row.CustomStatusID,
 		); err != nil {
 			slog.Warn("ListIssues scan failed", "error", err)
 			writeError(w, http.StatusInternalServerError, "failed to list issues")
@@ -1581,7 +1592,7 @@ WITH ranked AS (
 		i.id, i.workspace_id, i.title, i.description, i.status, i.priority,
 		i.assignee_type, i.assignee_id, i.creator_type, i.creator_id,
 		i.parent_issue_id, i.position, i.due_date, i.created_at, i.updated_at,
-		i.number, i.project_id, i.metadata,
+		i.number, i.project_id, i.metadata, i.custom_status_id,
 		COUNT(*) OVER (PARTITION BY i.assignee_type, i.assignee_id) AS group_total,
 		ROW_NUMBER() OVER (
 			PARTITION BY i.assignee_type, i.assignee_id
@@ -1594,7 +1605,7 @@ SELECT
 	id, workspace_id, title, description, status, priority,
 	assignee_type, assignee_id, creator_type, creator_id,
 	parent_issue_id, position, due_date, created_at, updated_at,
-	number, project_id, metadata, group_total
+	number, project_id, metadata, custom_status_id, group_total
 FROM ranked
 WHERE rn > %s AND rn <= %s + %s
 ORDER BY
@@ -1638,6 +1649,7 @@ ORDER BY
 			&row.Number,
 			&row.ProjectID,
 			&row.Metadata,
+			&row.CustomStatusID,
 			&row.GroupTotal,
 		); err != nil {
 			slog.Warn("ListGroupedIssues scan failed", "error", err)
@@ -2184,6 +2196,9 @@ type CreateIssueRequest struct {
 	// AdditionalAssigneeIDs are extra member assignees beside the primary
 	// assignee (see issue_assignee.go).
 	AdditionalAssigneeIDs []string `json:"additional_assignee_ids,omitempty"`
+	// CustomStatusID creates the issue in one of its project's custom
+	// statuses; status then defaults to (and must equal) its base status.
+	CustomStatusID *string `json:"custom_status_id,omitempty"`
 	// OriginType / OriginID stamp the new issue with its provenance so
 	// platform-internal flows can deterministically locate it later. Only
 	// trusted callers should set these — currently the daemon CLI passes
@@ -2280,6 +2295,21 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	if status, msg := h.enforceProjectSquadAssignee(r.Context(), projectID, wsUUID, assigneeType, assigneeID); status != 0 {
 		writeError(w, status, msg)
 		return
+	}
+	// Custom status: must belong to the issue's project; the issue is created
+	// in its base status (an explicit status must agree).
+	var customStatusID pgtype.UUID
+	if req.CustomStatusID != nil {
+		st, ok := h.resolveIssueCustomStatus(w, r, wsUUID, projectID, *req.CustomStatusID)
+		if !ok {
+			return
+		}
+		if req.Status != "" && req.Status != st.BaseStatus {
+			writeError(w, http.StatusBadRequest, "status conflicts with the custom status's base status")
+			return
+		}
+		status = st.BaseStatus
+		customStatusID = st.ID
 	}
 	if req.ParentIssueID != nil {
 		id, ok := parseUUIDOrBadRequest(w, *req.ParentIssueID, "parent_issue_id")
@@ -2400,6 +2430,7 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		AttachmentIDs:         attachmentIDs,
 		AllowDuplicate:        req.AllowDuplicate,
 		AdditionalAssigneeIDs: additionalAssignees,
+		CustomStatusID:        customStatusID,
 	}, service.IssueCreateOpts{
 		AssistantCreatorID: assistantIssueCreator(r.Context(), actualCreatorID),
 		ActorID:            actualCreatorID,
@@ -2476,6 +2507,10 @@ type UpdateIssueRequest struct {
 	// AdditionalAssigneeIDs, when present (even []), REPLACES the issue's
 	// co-assignee set. Absent = leave it alone.
 	AdditionalAssigneeIDs []string `json:"additional_assignee_ids"`
+	// CustomStatusID moves the issue into one of its project's custom
+	// statuses (and so to that status's base status). null clears it, leaving
+	// the issue in the base status. Absent = leave it alone.
+	CustomStatusID *string `json:"custom_status_id"`
 }
 
 // maybeEnqueueKnowledgeCapture fires a one-off knowledge-capture run when an
@@ -2671,6 +2706,44 @@ func (h *Handler) maybePromoteTestCasesOnDone(ctx context.Context, issue db.Issu
 	}
 }
 
+// gateStatusTransition applies the done-gates to a requested status and
+// returns the status to actually write: the QA gate, the sprint-PR merge
+// gate, the design gate and the design-lint gate can each redirect a direct
+// move to done back to in_review. Shared by plain status writes and custom
+// statuses (whose base status goes through the same gates).
+func (h *Handler) gateStatusTransition(r *http.Request, prevIssue db.Issue, userID, workspaceID, requested string) string {
+	// Structural QA gate: a squad-orchestrated issue can't skip in_review on
+	// its way to done without a qa:pass sign-off — redirect the write to
+	// in_review so the QA lead runs first (no-op unless AGORA_QA_GATE_ENFORCED).
+	target := requested
+	gateActorType, _ := h.resolveActor(r, userID, workspaceID)
+	if newStatus, redirected := h.enforceQAGateBeforeDone(r.Context(), prevIssue, gateActorType, prevIssue.Status, target); redirected {
+		target = newStatus
+		slog.Info("qa-gate: redirected direct →done to →in_review",
+			append(logger.RequestAttrs(r), "issue_id", uuidToString(prevIssue.ID), "requested", requested)...)
+	}
+	// Sprint-PR merge gate: don't let a task read done while its PR into the
+	// sprint branch is unmerged (qa:pass is the merge gate, not completion).
+	if newStatus, held := h.enforceSprintPRMergedBeforeDone(r.Context(), prevIssue, prevIssue.Status, target); held {
+		target = newStatus
+	}
+	// Design gate (opt-in, default off): a design-decomposed issue can't skip
+	// in_review to done without a passing/skipped design verdict.
+	if newStatus, redirected := h.enforceDesignGateBeforeDone(r.Context(), prevIssue, prevIssue.Status, target); redirected {
+		target = newStatus
+		slog.Info("design-gate: redirected direct →done to →in_review",
+			append(logger.RequestAttrs(r), "issue_id", uuidToString(prevIssue.ID), "requested", requested)...)
+	}
+	// Design-lint gate (opt-in): a change that eroded the design system
+	// (block-severity lint finding) can't skip in_review to done.
+	if newStatus, redirected := h.enforceDesignLintGateBeforeDone(r.Context(), prevIssue, prevIssue.Status, target); redirected {
+		target = newStatus
+		slog.Info("design-lint-gate: redirected direct →done to →in_review",
+			append(logger.RequestAttrs(r), "issue_id", uuidToString(prevIssue.ID), "requested", requested)...)
+	}
+	return target
+}
+
 func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	prevIssue, ok := h.loadIssueForUser(w, r, id)
@@ -2719,36 +2792,7 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 		params.Description = pgtype.Text{String: *req.Description, Valid: true}
 	}
 	if req.Status != nil {
-		// Structural QA gate: a squad-orchestrated issue can't skip in_review on
-		// its way to done without a qa:pass sign-off — redirect the write to
-		// in_review so the QA lead runs first (no-op unless AGORA_QA_GATE_ENFORCED).
-		target := *req.Status
-		gateActorType, _ := h.resolveActor(r, userID, workspaceID)
-		if newStatus, redirected := h.enforceQAGateBeforeDone(r.Context(), prevIssue, gateActorType, prevIssue.Status, target); redirected {
-			target = newStatus
-			slog.Info("qa-gate: redirected direct →done to →in_review",
-				append(logger.RequestAttrs(r), "issue_id", uuidToString(prevIssue.ID), "requested", *req.Status)...)
-		}
-		// Sprint-PR merge gate: don't let a task read done while its PR into the
-		// sprint branch is unmerged (qa:pass is the merge gate, not completion).
-		if newStatus, held := h.enforceSprintPRMergedBeforeDone(r.Context(), prevIssue, prevIssue.Status, target); held {
-			target = newStatus
-		}
-		// Design gate (opt-in, default off): a design-decomposed issue can't skip
-		// in_review to done without a passing/skipped design verdict.
-		if newStatus, redirected := h.enforceDesignGateBeforeDone(r.Context(), prevIssue, prevIssue.Status, target); redirected {
-			target = newStatus
-			slog.Info("design-gate: redirected direct →done to →in_review",
-				append(logger.RequestAttrs(r), "issue_id", uuidToString(prevIssue.ID), "requested", *req.Status)...)
-		}
-		// Design-lint gate (opt-in): a change that eroded the design system
-		// (block-severity lint finding) can't skip in_review to done.
-		if newStatus, redirected := h.enforceDesignLintGateBeforeDone(r.Context(), prevIssue, prevIssue.Status, target); redirected {
-			target = newStatus
-			slog.Info("design-lint-gate: redirected direct →done to →in_review",
-				append(logger.RequestAttrs(r), "issue_id", uuidToString(prevIssue.ID), "requested", *req.Status)...)
-		}
-		params.Status = pgtype.Text{String: target, Valid: true}
+		params.Status = pgtype.Text{String: h.gateStatusTransition(r, prevIssue, userID, workspaceID, *req.Status), Valid: true}
 	}
 	if req.Priority != nil {
 		params.Priority = pgtype.Text{String: *req.Priority, Valid: true}
@@ -2895,6 +2939,28 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Custom status: validated against the RESULTING project, then written
+	// together with its base status (through the same done-gates as a plain
+	// status change). A gate redirect leaves a base that no longer matches,
+	// and the issue_custom_status_guard trigger then drops the custom status.
+	_, touchedCustomStatus := rawFields["custom_status_id"]
+	if touchedCustomStatus {
+		if req.CustomStatusID != nil {
+			st, ok := h.resolveIssueCustomStatus(w, r, prevIssue.WorkspaceID, params.ProjectID, *req.CustomStatusID)
+			if !ok {
+				return
+			}
+			if req.Status != nil && *req.Status != st.BaseStatus {
+				writeError(w, http.StatusBadRequest, "status conflicts with the custom status's base status")
+				return
+			}
+			params.Status = pgtype.Text{String: h.gateStatusTransition(r, prevIssue, userID, workspaceID, st.BaseStatus), Valid: true}
+			params.CustomStatusID = st.ID
+		} else {
+			params.CustomStatusID = pgtype.UUID{Valid: false}
+		}
+	}
+
 	// Co-assignees: an explicit list replaces the set. Validated against the
 	// RESULTING primary so a member is never both primary and additional.
 	_, touchedAdditional := rawFields["additional_assignee_ids"]
@@ -2916,6 +2982,7 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	txRes, status, err := h.updateIssueTx(r.Context(), prevIssue, params, restrictUser, issueWriteFields{
 		AssigneeType: touchedType, AssigneeID: touchedID, StartDate: setStart, DueDate: setDue,
 		ParentIssueID: setParent, ProjectID: touchedProject, Additional: touchedAdditional,
+		CustomStatus: touchedCustomStatus,
 	}, desiredAdditional)
 	if err != nil {
 		slog.Warn("update issue failed", append(logger.RequestAttrs(r), "error", err, "issue_id", id, "workspace_id", workspaceID)...)
@@ -2944,7 +3011,8 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 
 	assigneeChanged := (req.AssigneeType != nil || req.AssigneeID != nil) &&
 		(prevIssue.AssigneeType.String != issue.AssigneeType.String || uuidToString(prevIssue.AssigneeID) != uuidToString(issue.AssigneeID))
-	statusChanged := req.Status != nil && prevIssue.Status != issue.Status
+	statusChanged := (req.Status != nil || touchedCustomStatus) && prevIssue.Status != issue.Status
+	customStatusChanged := uuidToString(prevIssue.CustomStatusID) != uuidToString(issue.CustomStatusID)
 	priorityChanged := req.Priority != nil && prevIssue.Priority != issue.Priority
 	descriptionChanged := req.Description != nil && textToPtr(prevIssue.Description) != resp.Description
 	titleChanged := req.Title != nil && prevIssue.Title != issue.Title
@@ -2960,26 +3028,28 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	orchestrationOwned := h.orchestrationOwnsIssuePipeline(r.Context(), issue.ID)
 
 	h.publish(protocol.EventIssueUpdated, workspaceID, actorType, actorID, map[string]any{
-		"issue":               resp,
-		"assignee_changed":    assigneeChanged,
-		"status_changed":      statusChanged,
-		"priority_changed":    priorityChanged,
-		"start_date_changed":  startDateChanged,
-		"due_date_changed":    dueDateChanged,
-		"description_changed": descriptionChanged,
-		"title_changed":       titleChanged,
-		"prev_title":          prevIssue.Title,
-		"prev_assignee_type":  textToPtr(prevIssue.AssigneeType),
-		"prev_assignee_id":    uuidToPtr(prevIssue.AssigneeID),
-		"prev_status":         prevIssue.Status,
-		"prev_priority":       prevIssue.Priority,
-		"prev_start_date":     prevStartDate,
-		"prev_due_date":       prevDueDate,
-		"prev_description":    textToPtr(prevIssue.Description),
-		"creator_type":        prevIssue.CreatorType,
-		"creator_id":          uuidToString(prevIssue.CreatorID),
-		"assignees_added":     assigneesAdded,
-		"assignees_removed":   assigneesRemoved,
+		"issue":                 resp,
+		"assignee_changed":      assigneeChanged,
+		"status_changed":        statusChanged,
+		"priority_changed":      priorityChanged,
+		"start_date_changed":    startDateChanged,
+		"due_date_changed":      dueDateChanged,
+		"description_changed":   descriptionChanged,
+		"title_changed":         titleChanged,
+		"prev_title":            prevIssue.Title,
+		"prev_assignee_type":    textToPtr(prevIssue.AssigneeType),
+		"prev_assignee_id":      uuidToPtr(prevIssue.AssigneeID),
+		"prev_status":           prevIssue.Status,
+		"prev_priority":         prevIssue.Priority,
+		"prev_start_date":       prevStartDate,
+		"prev_due_date":         prevDueDate,
+		"prev_description":      textToPtr(prevIssue.Description),
+		"creator_type":          prevIssue.CreatorType,
+		"creator_id":            uuidToString(prevIssue.CreatorID),
+		"assignees_added":       assigneesAdded,
+		"assignees_removed":     assigneesRemoved,
+		"custom_status_changed": customStatusChanged,
+		"prev_custom_status_id": uuidToPtr(prevIssue.CustomStatusID),
 	})
 
 	// Reconcile task queue when assignee changes.

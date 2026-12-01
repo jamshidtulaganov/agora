@@ -44,16 +44,18 @@ Claude Desktop、Cursor 等支持 `mcpServers` JSON 的客户端使用：
 
 CLI 复用已保存的登录和服务器 URL。`--profile` 可选择独立配置；也支持 `--server-url`、`AGORA_SERVER_URL`、`AGORA_WORKSPACE_ID` 和 `AGORA_TOKEN`。不要把 token 放进提交到仓库的 JSON 或命令参数，也不要在 MCP 协议流中执行交互式登录。
 
-默认提供 **16 个只读工具**：
+默认提供 **17 个只读工具**：
 
 | 范围 | 工具 |
 | --- | --- |
-| 工作区与项目 | `get_workspace`、`list_projects`、`get_project` |
+| 工作区与项目 | `get_workspace`、`list_projects`、`get_project`、`list_project_statuses` |
 | Issue 与讨论 | `list_issues`、`search_issues`、`get_issue`、`list_comments`、`summarize_comments`、`download_attachment` |
 | 知识与需求 | `list_knowledge`、`search_knowledge`、`get_knowledge`、`list_project_knowledge` |
 | 分配信息 | `list_labels`、`list_members`、`list_agents` |
 
 只读模式会在服务端拒绝写入，即使客户端猜到了工具名。明确添加 `--allow-writes` 并重新连接后，才会提供 `create_issue`、`update_issue`、`comment_issue`。创建 issue 时若不指定状态，默认使用 `backlog`。
+
+`create_issue` 和 `update_issue` 还支持 `custom_status_id`：取自 `list_project_statuses` 的项目自定义状态。该 issue 的状态随之变为该自定义状态对应的内置阶段。
 
 `create_issue` 和 `update_issue` 支持 `additional_assignee_ids`：除主负责人外，一同负责该任务的工作区成员 ID 列表（ID 来自 `list_members`）。在 `update_issue` 中，这个列表会整体替换现有的协作负责人：请先用 `get_issue` 读取当前列表；传 `[]` 表示清空；不传则保持不变。
 

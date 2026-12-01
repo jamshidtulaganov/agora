@@ -419,7 +419,7 @@ function ActivityBlock({
       )}
       {visibleEntries.map((entry) => {
         const details = (entry.details ?? {}) as Record<string, string>;
-        const isStatusChange = entry.action === "status_changed";
+        const isStatusChange = entry.action === "status_changed" || entry.action === "custom_status_changed";
         const isPriorityChange = entry.action === "priority_changed";
         const isStartDateChange = entry.action === "start_date_changed";
         const isDueDateChange = entry.action === "due_date_changed";
@@ -541,6 +541,8 @@ function SubIssueRow({ child }: { child: Issue }) {
       </div>
       <StatusPicker
         status={child.status}
+        customStatusId={child.custom_status_id}
+        projectId={child.project_id}
         onUpdate={handleUpdate}
         align="start"
         trigger={
@@ -1389,7 +1391,13 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
         <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 pl-2">
           {/* Core props — always rendered. */}
           <PropRow label={t(($) => $.detail.prop_status)}>
-            <StatusPicker status={issue.status} onUpdate={handleUpdateField} align="start" />
+            <StatusPicker
+              status={issue.status}
+              customStatusId={issue.custom_status_id}
+              projectId={issue.project_id}
+              onUpdate={handleUpdateField}
+              align="start"
+            />
           </PropRow>
           {/* Staleness sits directly under the status control it is about
               (docs/living-truth-plan.md Tier 2): one muted sentence, no

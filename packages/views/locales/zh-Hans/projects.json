@@ -283,5 +283,18 @@
     "save": "保存",
     "saved": "高风险模块已保存",
     "save_failed": "高风险模块保存失败"
+  },
+  "statuses": {
+    "section_header": "状态",
+    "description": "每个项目都有标准阶段。你可以在某个阶段之上添加自定义状态——对智能体、评审和自动规则来说，它与该阶段的行为完全相同。",
+    "show_optional": "显示“{{status}}”",
+    "add_label": "新状态",
+    "add_placeholder": "例如：等待客户",
+    "behaves_like": "等同于",
+    "add_button": "添加",
+    "rename_label": "状态名称",
+    "delete_label": "删除“{{name}}”",
+    "toast_deleted": "已删除“{{name}}”，其中的 issue 已移至“{{base}}”。",
+    "toast_failed": "无法更新状态"
   }
 }

@@ -82,6 +82,7 @@
     "./projects/queries": "./projects/queries.ts",
     "./projects/mutations": "./projects/mutations.ts",
     "./projects/config": "./projects/config.ts",
+    "./projects/statuses": "./projects/statuses.ts",
     "./projects/risk-map": "./projects/risk-map.ts",
     "./sprints": "./sprints/index.ts",
     "./sprints/queries": "./sprints/queries.ts",

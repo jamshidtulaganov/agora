@@ -1,5 +1,8 @@
 import type {
   Issue,
+  IssueStatus,
+  ProjectCustomStatus,
+  ProjectStatusSet,
   IssueMetadata,
   IssueMetadataValue,
   CreateIssueRequest,
@@ -473,6 +476,9 @@ import {
   ReleaseIntegrationListSchema,
   EMPTY_RELEASE_INTEGRATIONS,
   ProjectConfigListSchema,
+  ProjectStatusSetSchema,
+  ProjectCustomStatusResponseSchema,
+  EMPTY_PROJECT_STATUS_SET,
   EMPTY_PROJECT_CONFIG,
   type ProjectConfigEntry,
   ProjectDevServersSchema,
@@ -2948,6 +2954,54 @@ export class ApiClient {
   async resetProjectConfig(id: string, key: string): Promise<void> {
     await this.fetch(`/api/projects/${id}/config/${encodeURIComponent(key)}`, {
       method: "DELETE",
+    });
+  }
+
+  // Per-project statuses: built-ins (with Blocked/Cancelled visibility) plus
+  // the project's custom statuses. Read = any member; writes = owner/admin.
+  async getProjectStatuses(projectId: string): Promise<ProjectStatusSet> {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/statuses`);
+    return parseWithFallback(raw, ProjectStatusSetSchema, EMPTY_PROJECT_STATUS_SET, {
+      endpoint: "GET /api/projects/{id}/statuses",
+    }) as ProjectStatusSet;
+  }
+
+  async createProjectStatus(
+    projectId: string,
+    data: { name: string; base_status: IssueStatus },
+  ): Promise<ProjectCustomStatus> {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/statuses`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    const parsed = ProjectCustomStatusResponseSchema.safeParse(raw);
+    if (!parsed.success) throw new Error("Invalid status response");
+    return parsed.data as ProjectCustomStatus;
+  }
+
+  async updateProjectStatus(
+    projectId: string,
+    statusId: string,
+    data: { name?: string; position?: number },
+  ): Promise<void> {
+    await this.fetch(`/api/projects/${projectId}/statuses/${statusId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteProjectStatus(projectId: string, statusId: string): Promise<void> {
+    await this.fetch(`/api/projects/${projectId}/statuses/${statusId}`, { method: "DELETE" });
+  }
+
+  async setProjectStatusVisibility(
+    projectId: string,
+    status: "blocked" | "cancelled",
+    visible: boolean,
+  ): Promise<void> {
+    await this.fetch(`/api/projects/${projectId}/statuses/visibility`, {
+      method: "PUT",
+      body: JSON.stringify({ status, visible }),
     });
   }
 

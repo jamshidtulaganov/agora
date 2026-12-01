@@ -63,18 +63,35 @@ func registerActivityListeners(bus *events.Bus, queries *db.Queries) {
 		assigneeChanged, _ := payload["assignee_changed"].(bool)
 		descriptionChanged, _ := payload["description_changed"].(bool)
 
-		if statusChanged {
+		customStatusChanged, _ := payload["custom_status_changed"].(bool)
+		prevCustomID, _ := payload["prev_custom_status_id"].(*string)
+		if statusChanged || customStatusChanged {
 			prevStatus, _ := payload["prev_status"].(string)
-			details, _ := json.Marshal(map[string]string{
+			detailsMap := map[string]string{
 				"from": prevStatus,
 				"to":   issue.Status,
-			})
+			}
+			// Custom status names are stored by value: the status may be
+			// renamed or deleted later, and the timeline should still read.
+			if name := customStatusName(ctx, queries, issue.WorkspaceID, prevCustomID); name != "" {
+				detailsMap["from_custom"] = name
+			}
+			if name := customStatusName(ctx, queries, issue.WorkspaceID, issue.CustomStatusID); name != "" {
+				detailsMap["to_custom"] = name
+			}
+			// A move between custom statuses on the same base is not a status
+			// change for anything keyed on status_changed (agents, reports).
+			action := "status_changed"
+			if !statusChanged {
+				action = "custom_status_changed"
+			}
+			details, _ := json.Marshal(detailsMap)
 			activity, err := queries.CreateActivity(ctx, db.CreateActivityParams{
 				WorkspaceID: parseUUID(issue.WorkspaceID),
 				IssueID:     parseUUID(issue.ID),
 				ActorType:   util.StrToText(e.ActorType),
 				ActorID:     optionalUUID(e.ActorID),
-				Action:      "status_changed",
+				Action:      action,
 				Details:     details,
 			})
 			if err != nil {
@@ -341,4 +358,24 @@ func publishActivityEvent(bus *events.Bus, original events.Event, activity db.Ac
 			},
 		},
 	})
+}
+
+// customStatusName returns a custom status's current name, or "".
+func customStatusName(ctx context.Context, queries *db.Queries, workspaceID string, id *string) string {
+	if id == nil || *id == "" {
+		return ""
+	}
+	sid, err := util.ParseUUID(*id)
+	if err != nil {
+		return ""
+	}
+	wsID, err := util.ParseUUID(workspaceID)
+	if err != nil {
+		return ""
+	}
+	st, err := queries.GetProjectStatusInWorkspace(ctx, db.GetProjectStatusInWorkspaceParams{ID: sid, WorkspaceID: wsID})
+	if err != nil {
+		return ""
+	}
+	return st.Name
 }

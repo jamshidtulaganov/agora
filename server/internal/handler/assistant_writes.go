@@ -313,6 +313,8 @@ type assistantCreateIssueArgs struct {
 	DueDate      string `json:"due_date"`
 	// Extra member assignees beside the primary (user ids from list_members).
 	AdditionalAssigneeIDs []string `json:"additional_assignee_ids"`
+	// Project custom status, by name or UUID (needs project_id).
+	CustomStatus string `json:"custom_status"`
 }
 
 func (h *Handler) assistantCreateIssue(ctx context.Context, caller assistantCaller, raw json.RawMessage) (json.RawMessage, error) {
@@ -366,6 +368,22 @@ func (h *Handler) assistantCreateIssue(ctx context.Context, caller assistantCall
 	if len(args.AdditionalAssigneeIDs) > 0 {
 		body["additional_assignee_ids"] = args.AdditionalAssigneeIDs
 	}
+	if ref := strings.TrimSpace(args.CustomStatus); ref != "" {
+		projectRef, _ := body["project_id"].(string)
+		if projectRef == "" {
+			return nil, errors.New("custom_status needs project_id: custom statuses belong to a project")
+		}
+		project, perr := h.assistantResolveProject(ctx, ws, projectRef)
+		if perr != nil {
+			return nil, perr
+		}
+		st, serr := h.assistantResolveProjectStatus(ctx, project, ref)
+		if serr != nil {
+			return nil, serr
+		}
+		body["custom_status_id"] = uuidToString(st.ID)
+		body["status"] = st.BaseStatus
+	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return nil, errors.New("could not build the create request")
@@ -417,6 +435,8 @@ type assistantUpdateIssueArgs struct {
 	// Replaces the whole co-assignee set when present (nil = leave alone,
 	// [] = clear) — the same contract as the REST field.
 	AdditionalAssigneeIDs *[]string `json:"additional_assignee_ids"`
+	// Project custom status by name or UUID; "" takes the issue out of it.
+	CustomStatus *string `json:"custom_status"`
 }
 
 func (h *Handler) assistantUpdateIssue(ctx context.Context, caller assistantCaller, raw json.RawMessage) (json.RawMessage, error) {
@@ -502,6 +522,30 @@ func (h *Handler) assistantUpdateIssue(ctx context.Context, caller assistantCall
 	}
 	if args.AdditionalAssigneeIDs != nil {
 		body["additional_assignee_ids"] = *args.AdditionalAssigneeIDs
+	}
+	if args.CustomStatus != nil {
+		if ref := strings.TrimSpace(*args.CustomStatus); ref != "" {
+			// Resolved against the project the issue will be in after this
+			// update (a project move in the same call counts).
+			projectID := issue.ProjectID
+			if moved, ok := body["project_id"].(string); ok {
+				projectID, _ = util.ParseUUID(moved)
+			}
+			if !projectID.Valid {
+				return nil, errors.New("custom_status needs the issue to be in a project")
+			}
+			project, perr := h.Queries.GetProjectInWorkspace(ctx, db.GetProjectInWorkspaceParams{ID: projectID, WorkspaceID: ws.ID})
+			if perr != nil {
+				return nil, errors.New("project not found")
+			}
+			st, serr := h.assistantResolveProjectStatus(ctx, project, ref)
+			if serr != nil {
+				return nil, serr
+			}
+			body["custom_status_id"] = uuidToString(st.ID)
+		} else {
+			body["custom_status_id"] = nil
+		}
 	}
 	if len(body) == 0 {
 		return nil, errors.New("nothing to change: pass at least one of title, description, status, priority, assignee_type+assignee_id, additional_assignee_ids, project_id, parent_issue_id, due_date")

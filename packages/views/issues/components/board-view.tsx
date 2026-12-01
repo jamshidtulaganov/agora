@@ -13,7 +13,7 @@ import {
 } from "@dnd-kit/core";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { arrayMove } from "@dnd-kit/sortable";
-import type { Issue, IssueAssigneeGroup, IssueStatus } from "@agora/core/types";
+import type { Issue, IssueAssigneeGroup, IssueStatus, ProjectCustomStatus } from "@agora/core/types";
 import { useLoadMoreByAssigneeGroup, useLoadMoreByStatus } from "@agora/core/issues/mutations";
 import {
   childrenByParentsOptions,
@@ -35,6 +35,8 @@ import {
   type DragMoveUpdates,
   makeKanbanCollision,
   statusGroupId,
+  customStatusGroupId,
+  boardCustomStatusIds,
   assigneeGroupId,
   buildColumns,
   computePosition,
@@ -55,14 +57,28 @@ function buildGroups(
   grouping: IssueGrouping,
   getActorName: (type: string, id: string) => string,
   noAssigneeLabel: string,
+  customStatuses: ProjectCustomStatus[],
 ): BoardColumnGroup[] {
   if (grouping === "status") {
-    return visibleStatuses.map((status) => ({
-      id: statusGroupId(status),
-      title: status,
-      status,
-      createData: { status },
-    }));
+    // Each visible built-in, followed by the project's custom statuses on it.
+    return visibleStatuses.flatMap((status): BoardColumnGroup[] => [
+      {
+        id: statusGroupId(status),
+        title: status,
+        status,
+        createData: { status },
+      },
+      ...customStatuses
+        .filter((cs) => cs.base_status === status)
+        .toSorted((a, b) => a.position - b.position || a.name.localeCompare(b.name))
+        .map((cs) => ({
+          id: customStatusGroupId(cs.id),
+          title: cs.name,
+          status,
+          customStatus: { id: cs.id, name: cs.name },
+          createData: { status, custom_status_id: cs.id },
+        })),
+    ]);
   }
 
   const groups = new Map<string, BoardColumnGroup>();
@@ -114,6 +130,7 @@ function buildGroups(
 const EMPTY_PROGRESS_MAP = new Map<string, ChildProgress>();
 const EMPTY_CHILDREN_MAP = new Map<string, Issue[]>();
 const EMPTY_IDS: string[] = [];
+const EMPTY_CUSTOM_STATUSES: ProjectCustomStatus[] = [];
 
 export function topLevelBoardIssues(issues: Issue[]): Issue[] {
   return issues.filter((issue) => !issue.parent_issue_id);
@@ -132,6 +149,7 @@ export function BoardView({
   myIssuesFilter,
   sort,
   projectId,
+  customStatuses = EMPTY_CUSTOM_STATUSES,
 }: {
   issues: Issue[];
   assigneeGroups?: IssueAssigneeGroup[];
@@ -148,6 +166,8 @@ export function BoardView({
   sort?: IssueSortParam;
   /** When set, the per-column "+" pre-fills the project on the create form. */
   projectId?: string;
+  /** A project board's custom statuses — each gets its own column. */
+  customStatuses?: ProjectCustomStatus[];
 }) {
   const { t } = useT("issues");
   const wsId = useWorkspaceId();
@@ -227,9 +247,11 @@ export function BoardView({
         grouping,
         getActorName,
         t(($) => $.filters.no_assignee),
+        customStatuses,
       ),
-    [hydratedAssigneeGroups, boardIssues, visibleStatuses, grouping, getActorName, t],
+    [hydratedAssigneeGroups, boardIssues, visibleStatuses, grouping, getActorName, t, customStatuses],
   );
+  const customIds = useMemo(() => boardCustomStatusIds(groups), [groups]);
   const groupIds = useMemo(
     () => new Set(groups.map((group) => group.id)),
     [groups],
@@ -387,12 +409,12 @@ export function BoardView({
       if (sortBy !== "position") {
         // Cross-column: only update group (status/assignee), keep original position.
         const currentIssue = map.get(activeId);
-        if (!currentIssue || issueMatchesGroup(currentIssue, finalGroup)) {
+        if (!currentIssue || issueMatchesGroup(currentIssue, finalGroup, customIds)) {
           resetColumns();
           return;
         }
         isSettlingRef.current = true;
-        onMoveIssue(activeId, getMoveUpdates(finalGroup, currentIssue.position), () => {
+        onMoveIssue(activeId, getMoveUpdates(finalGroup, currentIssue.position, currentIssue, customIds), () => {
           isSettlingRef.current = false;
           setSettleVersion((v) => v + 1);
         });
@@ -405,18 +427,18 @@ export function BoardView({
 
       if (
         currentIssue &&
-        issueMatchesGroup(currentIssue, finalGroup) &&
+        issueMatchesGroup(currentIssue, finalGroup, customIds) &&
         currentIssue.position === newPosition
       ) {
         return;
       }
 
       isSettlingRef.current = true;
-      onMoveIssue(activeId, getMoveUpdates(finalGroup, newPosition), () => {
+      onMoveIssue(activeId, getMoveUpdates(finalGroup, newPosition, currentIssue, customIds), () => {
         isSettlingRef.current = false;
       });
     },
-    [boardIssues, groups, grouping, onMoveIssue, groupIds, groupMap, sortBy],
+    [boardIssues, groups, grouping, onMoveIssue, groupIds, groupMap, sortBy, customIds],
   );
 
   return (

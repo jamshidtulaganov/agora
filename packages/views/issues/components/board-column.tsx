@@ -34,6 +34,11 @@ export interface BoardColumnGroup {
   id: string;
   title: string;
   status?: IssueStatus;
+  /**
+   * A project custom status column. `status` is then its base: the column
+   * pages from that status bucket and shows the issues in this custom status.
+   */
+  customStatus?: { id: string; name: string };
   assigneeType?: IssueAssigneeType | null;
   assigneeId?: string | null;
   totalCount?: number;
@@ -85,7 +90,7 @@ export const BoardColumn = memo(function BoardColumn({
 
         {/* Right: add + menu */}
         <div className="flex items-center gap-1">
-          {status && (
+          {status && !group.customStatus && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -174,7 +179,7 @@ function BoardGroupHeading({
   count: number;
 }) {
   if (group.status) {
-    return <StatusHeading status={group.status} count={count} />;
+    return <StatusHeading status={group.status} count={count} label={group.customStatus?.name} />;
   }
 
   const actorIcon =

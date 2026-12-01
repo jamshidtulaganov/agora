@@ -1,4 +1,4 @@
-export { projectKeys, projectListOptions, projectDetailOptions } from "./queries";
+export { projectKeys, projectListOptions, projectDetailOptions, projectStatusesOptions } from "./queries";
 export { useCreateProject, useUpdateProject, useDeleteProject } from "./mutations";
 export { useProjectDraftStore } from "./draft-store";
 export { useProjectViewStore } from "./stores/view-store";
@@ -24,3 +24,12 @@ export {
   riskMapMaxEntries,
   pruneRiskMapEntries,
 } from "./risk-map";
+export {
+  PROJECT_BUILTIN_ORDER,
+  DEFAULT_PROJECT_STATUS_SET,
+  effectiveStatusSet,
+  visibleBuiltinStatuses,
+  customStatusesByBase,
+  issueCustomStatus,
+  useProjectStatusSet,
+} from "./statuses";

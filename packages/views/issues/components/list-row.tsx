@@ -10,6 +10,7 @@ import type { Issue } from "@agora/core/types";
 import { formatDateOnly } from "@agora/core/issues/date";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { AssigneeAvatars } from "./assignee-avatars";
+import { CustomStatusChip } from "./custom-status-chip";
 import { useIssueSelectionStore } from "@agora/core/issues/stores/selection-store";
 import { useWorkspacePaths } from "@agora/core/paths";
 import { useWorkspaceId } from "@agora/core/hooks";
@@ -128,6 +129,7 @@ function ListRowContent({
               </span>
             )}
           </span>
+          {issue.custom_status_id && <CustomStatusChip issue={issue} />}
           {showProject && (
             <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground max-w-[140px]">
               <ProjectIcon project={project} size="sm" />

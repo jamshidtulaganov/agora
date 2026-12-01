@@ -476,6 +476,8 @@ export const IssueSchema = z.object({
   // Extra member assignees. A malformed value degrades to "absent" (the cache
   // keeps what it had) instead of failing the whole issue list.
   additional_assignee_ids: z.array(z.string()).optional().catch(undefined),
+  // Project custom status. Malformed degrades to absent (cache keeps its value).
+  custom_status_id: z.string().nullish().catch(undefined),
   creator_type: z.string(),
   creator_id: z.string(),
   parent_issue_id: z.string().nullable(),
@@ -2058,6 +2060,38 @@ export const ProjectConfigListSchema = z.object({
 export type ProjectConfigEntry = z.infer<typeof ProjectConfigEntrySchema>;
 
 export const EMPTY_PROJECT_CONFIG: { configs: ProjectConfigEntry[] } = { configs: [] };
+
+// Per-project statuses (GET /api/projects/{id}/statuses). Entries are parsed
+// one by one: an unknown built-in or base status (server enum drift) drops
+// that entry instead of failing the whole set.
+const KNOWN_ISSUE_STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled"] as const;
+const ProjectBuiltinStatusSchema = z.object({
+  status: z.enum(KNOWN_ISSUE_STATUSES),
+  visible: z.boolean().default(true),
+  optional: z.boolean().default(false),
+}).loose();
+const ProjectCustomStatusSchema = z.object({
+  id: z.string(),
+  project_id: z.string().default(""),
+  name: z.string(),
+  base_status: z.enum(KNOWN_ISSUE_STATUSES),
+  position: z.number().default(0),
+}).loose();
+const lenientArray = <T extends z.ZodType>(item: T) =>
+  z.array(z.unknown()).catch([]).transform((rows) =>
+    rows.flatMap((row) => {
+      const parsed = item.safeParse(row);
+      return parsed.success ? [parsed.data as z.infer<T>] : [];
+    }),
+  );
+export const ProjectStatusSetSchema = z.object({
+  builtin: lenientArray(ProjectBuiltinStatusSchema).default([]),
+  custom: lenientArray(ProjectCustomStatusSchema).default([]),
+  can_manage: z.boolean().catch(false).default(false),
+}).loose();
+export const ProjectCustomStatusResponseSchema = ProjectCustomStatusSchema;
+/** Used when the endpoint is missing (older backend) or malformed. */
+export const EMPTY_PROJECT_STATUS_SET = { builtin: [], custom: [], can_manage: false };
 
 // Per-developer standing dev servers (GET /api/projects/{id}/dev-servers) —
 // "preview per project → per user". Every field defaulted so a drifted or

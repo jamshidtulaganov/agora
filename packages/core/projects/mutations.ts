@@ -3,7 +3,8 @@ import { api } from "../api";
 import { projectKeys } from "./queries";
 import { useWorkspaceId } from "../hooks";
 import { useRecentContextStore } from "../chat/recent-context-store";
-import type { Project, CreateProjectRequest, UpdateProjectRequest, ListProjectsResponse } from "../types";
+import type { Project, CreateProjectRequest, UpdateProjectRequest, ListProjectsResponse, IssueStatus, ProjectStatusSet } from "../types";
+import { issueKeys } from "../issues/queries";
 
 export function useCreateProject() {
   const qc = useQueryClient();
@@ -101,5 +102,83 @@ export function useResetProjectConfig(projectId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: projectKeys.config(wsId, projectId) });
     },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Per-project statuses (owner/admin). Rename / delete / visibility apply
+// optimistically; every mutation re-syncs the set on settle.
+// ---------------------------------------------------------------------------
+
+function useStatusSetCache(projectId: string) {
+  const qc = useQueryClient();
+  const wsId = useWorkspaceId();
+  const key = projectKeys.statuses(wsId, projectId);
+  const patch = (fn: (set: ProjectStatusSet) => ProjectStatusSet) => {
+    const prev = qc.getQueryData<ProjectStatusSet>(key);
+    if (prev) qc.setQueryData<ProjectStatusSet>(key, fn(prev));
+    return prev;
+  };
+  const restore = (prev: ProjectStatusSet | undefined) => {
+    if (prev) qc.setQueryData(key, prev);
+  };
+  const settle = () => qc.invalidateQueries({ queryKey: key });
+  return { qc, wsId, key, patch, restore, settle };
+}
+
+export function useCreateProjectStatus(projectId: string) {
+  const { qc, key, settle } = useStatusSetCache(projectId);
+  return useMutation({
+    mutationFn: (data: { name: string; base_status: IssueStatus }) =>
+      api.createProjectStatus(projectId, data),
+    onSuccess: (created) => {
+      qc.setQueryData<ProjectStatusSet>(key, (old) =>
+        old && !old.custom.some((c) => c.id === created.id)
+          ? { ...old, custom: [...old.custom, created] }
+          : old,
+      );
+    },
+    onSettled: settle,
+  });
+}
+
+export function useRenameProjectStatus(projectId: string) {
+  const { patch, restore, settle } = useStatusSetCache(projectId);
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      api.updateProjectStatus(projectId, id, { name }),
+    onMutate: ({ id, name }) =>
+      patch((set) => ({ ...set, custom: set.custom.map((c) => (c.id === id ? { ...c, name } : c)) })),
+    onError: (_e, _v, prev) => restore(prev),
+    onSettled: settle,
+  });
+}
+
+export function useDeleteProjectStatus(projectId: string) {
+  const { qc, wsId, patch, restore, settle } = useStatusSetCache(projectId);
+  return useMutation({
+    mutationFn: (id: string) => api.deleteProjectStatus(projectId, id),
+    onMutate: (id) => patch((set) => ({ ...set, custom: set.custom.filter((c) => c.id !== id) })),
+    onError: (_e, _v, prev) => restore(prev),
+    onSettled: () => {
+      settle();
+      // Issues in the deleted status fell back to its base server-side.
+      qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
+    },
+  });
+}
+
+export function useSetProjectStatusVisibility(projectId: string) {
+  const { patch, restore, settle } = useStatusSetCache(projectId);
+  return useMutation({
+    mutationFn: ({ status, visible }: { status: "blocked" | "cancelled"; visible: boolean }) =>
+      api.setProjectStatusVisibility(projectId, status, visible),
+    onMutate: ({ status, visible }) =>
+      patch((set) => ({
+        ...set,
+        builtin: set.builtin.map((b) => (b.status === status ? { ...b, visible } : b)),
+      })),
+    onError: (_e, _v, prev) => restore(prev),
+    onSettled: settle,
   });
 }

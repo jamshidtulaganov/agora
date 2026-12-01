@@ -53,7 +53,10 @@ func TestToolSpecsIsTheFullCatalog(t *testing.T) {
 		// Writes: the everyday work.
 		ToolCreateIssue, ToolUpdateIssue, ToolCommentIssue, ToolArchiveIssue,
 		ToolAddIssueLabel, ToolRemoveIssueLabel, ToolMoveIssueToSprint,
-		ToolCreateProject, ToolUpdateProject, ToolCreateSprint, ToolUpdateSprint,
+		ToolCreateProject, ToolUpdateProject,
+		ToolListProjectStatuses, ToolCreateProjectStatus, ToolRenameProjectStatus,
+		ToolSetProjectStatusVisibility, ToolDeleteProjectStatus,
+		ToolCreateSprint, ToolUpdateSprint,
 		// Squads, automations and the knowledge base: the other half of pages
 		// the assistant could already read but not change.
 		ToolCreateSquad, ToolUpdateSquad, ToolDeleteSquad,
@@ -279,21 +282,26 @@ func TestExcludedCapabilitiesDoNotCollideWithTools(t *testing.T) {
 // must track the catalog exactly — no write tool may be missing from it.
 func TestMutatingToolsMatchTheCatalog(t *testing.T) {
 	writes := map[string]bool{
-		ToolCreateIssue:        true,
-		ToolUpdateIssue:        true,
-		ToolCommentIssue:       true,
-		ToolArchiveIssue:       true,
-		ToolAddIssueLabel:      true,
-		ToolRemoveIssueLabel:   true,
-		ToolMoveIssueToSprint:  true,
-		ToolCreateProject:      true,
-		ToolUpdateProject:      true,
-		ToolCreateSprint:       true,
-		ToolCreateLabel:        true,
-		ToolCreateAgent:        true,
-		ToolUpdateAgent:        true,
-		ToolAddSkill:           true,
-		ToolAttachSkillToAgent: true,
+		ToolCreateIssue:       true,
+		ToolUpdateIssue:       true,
+		ToolCommentIssue:      true,
+		ToolArchiveIssue:      true,
+		ToolAddIssueLabel:     true,
+		ToolRemoveIssueLabel:  true,
+		ToolMoveIssueToSprint: true,
+		ToolCreateProject:     true,
+		ToolUpdateProject:     true,
+		// Per-project statuses (owner/admin).
+		ToolCreateProjectStatus:        true,
+		ToolRenameProjectStatus:        true,
+		ToolSetProjectStatusVisibility: true,
+		ToolDeleteProjectStatus:        true,
+		ToolCreateSprint:               true,
+		ToolCreateLabel:                true,
+		ToolCreateAgent:                true,
+		ToolUpdateAgent:                true,
+		ToolAddSkill:                   true,
+		ToolAttachSkillToAgent:         true,
 		// An artifact is a persisted row the user can reopen later, so both
 		// artifact tools are writes even though nothing in a workspace moves.
 		ToolCreateArtifact: true,

@@ -76,6 +76,7 @@ func tools(writes bool) []tool {
 	add("get_workspace", "Read the configured Agora workspace. This server cannot switch workspaces.", nil, nil, false)
 	add("list_projects", "List projects in the configured workspace.", map[string]field{"include_archived": {Type: "boolean"}}, nil, false)
 	add("get_project", "Read project details and summary counts.", map[string]field{"project_id": uuid("Project ID")}, []string{"project_id"}, false)
+	add("list_project_statuses", "List a project's statuses: the built-in stages (and whether optional blocked/cancelled are shown) plus its custom statuses, each with the built-in stage it works like. Pass a custom status id as custom_status_id when creating or updating a task.", map[string]field{"project_id": uuid("Project ID")}, []string{"project_id"}, false)
 	add("list_issues", "List tasks/issues visible to the authenticated caller. Returns a paginated API response; use offset to continue.", map[string]field{
 		"status": status, "priority": priority, "project_id": uuid("Filter by project"), "assignee_id": uuid("Filter by assignee"), "limit": integer(1, 100), "offset": integer(0, 1000000),
 	}, nil, false)
@@ -99,6 +100,7 @@ func tools(writes bool) []tool {
 				"title": text("Issue title"), "description": text("Markdown description, evidence, and acceptance criteria"), "status": status, "priority": priority,
 				"project_id": uuid("Project ID"), "parent_issue_id": uuid("Parent issue ID"), "assignee_type": enum("member", "agent"), "assignee_id": uuid("Assignee ID"),
 				"additional_assignee_ids": uuidList("Extra workspace members (user IDs from list_members) who share the task with the primary assignee. Members only; the primary assignee is dropped from this list", 20),
+				"custom_status_id":        uuid("Project custom status from list_project_statuses; the task's status follows its built-in stage"),
 			}
 		}
 		add("create_issue", "Create a task only when the user requests it. Defaults to backlog when status is omitted. Assigning or changing status can trigger automations and notifications. Never automatically retry a failed write.", issueFields(), []string{"title"}, true)
@@ -157,6 +159,8 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (js
 		path = "/api/" + strings.TrimPrefix(name, "list_") + "?" + q.Encode()
 	case "get_project":
 		path = "/api/projects/" + str("project_id")
+	case "list_project_statuses":
+		path = "/api/projects/" + str("project_id") + "/statuses"
 	case "list_issues", "search_issues":
 		q := query()
 		page(q, "limit", 20)

@@ -80,9 +80,16 @@ const (
 	ToolMoveIssueToSprint = "move_issue_to_sprint"
 	ToolCreateProject     = "create_project"
 	ToolUpdateProject     = "update_project"
-	ToolCreateSprint      = "create_sprint"
-	ToolUpdateSprint      = "update_sprint"
-	ToolCreateLabel       = "create_label"
+	// Per-project statuses: custom statuses on top of the built-in stages,
+	// and whether the optional Blocked / Cancelled show on the project.
+	ToolListProjectStatuses        = "list_project_statuses"
+	ToolCreateProjectStatus        = "create_project_status"
+	ToolRenameProjectStatus        = "rename_project_status"
+	ToolSetProjectStatusVisibility = "set_project_status_visibility"
+	ToolDeleteProjectStatus        = "delete_project_status"
+	ToolCreateSprint               = "create_sprint"
+	ToolUpdateSprint               = "update_sprint"
+	ToolCreateLabel                = "create_label"
 
 	// Squads. The UI lets a human build one from Settings → Squads, and a
 	// squad is how work gets decomposed and delegated — so "set one up for
@@ -237,55 +244,59 @@ const (
 // and any future confirmation gate can ask "is this a write?" without
 // string-matching names at the call site.
 var MutatingTools = map[string]bool{
-	ToolCreateIssue:          true,
-	ToolUpdateIssue:          true,
-	ToolCommentIssue:         true,
-	ToolArchiveIssue:         true,
-	ToolAddIssueLabel:        true,
-	ToolRemoveIssueLabel:     true,
-	ToolMoveIssueToSprint:    true,
-	ToolCreateProject:        true,
-	ToolUpdateProject:        true,
-	ToolCreateSprint:         true,
-	ToolUpdateSprint:         true,
-	ToolCreateSquad:          true,
-	ToolUpdateSquad:          true,
-	ToolDeleteSquad:          true,
-	ToolUpdateAutomation:     true,
-	ToolCreateKnowledge:      true,
-	ToolUpdateKnowledge:      true,
-	ToolDeleteKnowledge:      true,
-	ToolReprocessKnowledge:   true,
-	ToolCreateLabel:          true,
-	ToolCreateAgent:          true,
-	ToolUpdateAgent:          true,
-	ToolAddSkill:             true,
-	ToolAttachSkillToAgent:   true,
-	ToolCreateArtifact:       true,
-	ToolUpdateArtifact:       true,
-	ToolDeleteIssue:          true,
-	ToolDeleteProject:        true,
-	ToolDeleteSprint:         true,
-	ToolDeleteLabel:          true,
-	ToolDeleteComment:        true,
-	ToolInviteMember:         true,
-	ToolUpdateMemberRole:     true,
-	ToolRemoveMember:         true,
-	ToolCreateWorkspace:      true,
-	ToolUpdateWorkspace:      true,
-	ToolLeaveWorkspace:       true,
-	ToolDeleteWorkspace:      true,
-	ToolCreateAutopilot:      true,
-	ToolUpdateAutopilot:      true,
-	ToolRunAutopilotNow:      true,
-	ToolCreateAutomation:     true,
-	ToolSetAutomationEnabled: true,
-	ToolDeleteAutomation:     true,
-	ToolMarkInboxRead:        true,
-	ToolUpdateComment:        true,
-	ToolResolveComment:       true,
-	ToolPinItem:              true,
-	ToolSubscribeIssue:       true,
+	ToolCreateIssue:                true,
+	ToolUpdateIssue:                true,
+	ToolCommentIssue:               true,
+	ToolArchiveIssue:               true,
+	ToolAddIssueLabel:              true,
+	ToolRemoveIssueLabel:           true,
+	ToolMoveIssueToSprint:          true,
+	ToolCreateProject:              true,
+	ToolUpdateProject:              true,
+	ToolCreateProjectStatus:        true,
+	ToolRenameProjectStatus:        true,
+	ToolSetProjectStatusVisibility: true,
+	ToolDeleteProjectStatus:        true,
+	ToolCreateSprint:               true,
+	ToolUpdateSprint:               true,
+	ToolCreateSquad:                true,
+	ToolUpdateSquad:                true,
+	ToolDeleteSquad:                true,
+	ToolUpdateAutomation:           true,
+	ToolCreateKnowledge:            true,
+	ToolUpdateKnowledge:            true,
+	ToolDeleteKnowledge:            true,
+	ToolReprocessKnowledge:         true,
+	ToolCreateLabel:                true,
+	ToolCreateAgent:                true,
+	ToolUpdateAgent:                true,
+	ToolAddSkill:                   true,
+	ToolAttachSkillToAgent:         true,
+	ToolCreateArtifact:             true,
+	ToolUpdateArtifact:             true,
+	ToolDeleteIssue:                true,
+	ToolDeleteProject:              true,
+	ToolDeleteSprint:               true,
+	ToolDeleteLabel:                true,
+	ToolDeleteComment:              true,
+	ToolInviteMember:               true,
+	ToolUpdateMemberRole:           true,
+	ToolRemoveMember:               true,
+	ToolCreateWorkspace:            true,
+	ToolUpdateWorkspace:            true,
+	ToolLeaveWorkspace:             true,
+	ToolDeleteWorkspace:            true,
+	ToolCreateAutopilot:            true,
+	ToolUpdateAutopilot:            true,
+	ToolRunAutopilotNow:            true,
+	ToolCreateAutomation:           true,
+	ToolSetAutomationEnabled:       true,
+	ToolDeleteAutomation:           true,
+	ToolMarkInboxRead:              true,
+	ToolUpdateComment:              true,
+	ToolResolveComment:             true,
+	ToolPinItem:                    true,
+	ToolSubscribeIssue:             true,
 	// Personal settings. Writes, but deliberately NOT in DestructiveTools:
 	// every one of them is undone by calling the same tool with the other
 	// value, and binding a confirmation card to "mute comments" is how a
@@ -334,15 +345,18 @@ func IsMutating(name string) bool { return MutatingTools[name] }
 // are deliberately NOT bound — binding them would train the user to click
 // Confirm on everything, which is how a confirmation gate stops working.
 var DestructiveTools = map[string]bool{
-	ToolDeleteIssue:      true,
-	ToolDeleteProject:    true,
-	ToolDeleteSprint:     true,
-	ToolDeleteLabel:      true,
-	ToolDeleteComment:    true,
-	ToolRemoveMember:     true,
-	ToolLeaveWorkspace:   true,
-	ToolDeleteWorkspace:  true,
-	ToolDeleteAutomation: true,
+	ToolDeleteIssue:   true,
+	ToolDeleteProject: true,
+	ToolDeleteSprint:  true,
+	ToolDeleteLabel:   true,
+	// Issues in the status fall back to its stage, but which ones were in it
+	// is gone with it.
+	ToolDeleteProjectStatus: true,
+	ToolDeleteComment:       true,
+	ToolRemoveMember:        true,
+	ToolLeaveWorkspace:      true,
+	ToolDeleteWorkspace:     true,
+	ToolDeleteAutomation:    true,
 	// A squad's members and its history go with it, and there is no restore.
 	ToolDeleteSquad: true,
 	// The document's extracted sections go too; the original file is only
@@ -1034,6 +1048,7 @@ func ToolSpecs() []llm.Tool {
       "maxItems": 20,
       "description": "Optional extra members (user UUIDs from list_members) who share the issue with the primary assignee. Members only."
     },
+    "custom_status": {"type": "string", "description": "Optional project custom status (name or UUID from list_project_statuses). Needs project_id; status then follows its stage."},
     "due_date": {"type": "string", "description": "Optional due date as YYYY-MM-DD."}
   },
   "required": ["workspace_id", "title"],
@@ -1073,6 +1088,7 @@ func ToolSpecs() []llm.Tool {
       "maxItems": 20,
       "description": "Extra members (user UUIDs from list_members) sharing the issue with the primary assignee. REPLACES the whole set: read the current list with get_issue first to add or remove one person; [] clears it."
     },
+    "custom_status": {"type": "string", "description": "Move the issue into one of its project's custom statuses (name or UUID from list_project_statuses); status follows its stage. An empty string takes it out of the custom status, back to the plain stage."},
     "project_id": {"type": "string", "description": "The project to move the issue into — a UUID from list_projects or the project title — or an empty string to take it out of its project."},
     "parent_issue_id": {"type": "string", "description": "The issue that becomes the parent, as an identifier (MUL-123) or UUID, or an empty string to detach from the current parent."},
     "due_date": {"type": "string", "description": "Due date as YYYY-MM-DD, or an empty string to clear it."}
@@ -1223,6 +1239,91 @@ func ToolSpecs() []llm.Tool {
     "squad_id": {"type": "string", "description": "Squad UUID from list_squads, or an empty string to unbind the project from its squad."}
   },
   "required": ["workspace_id", "project"],
+  "additionalProperties": false
+}`),
+		},
+		{
+			Name: ToolListProjectStatuses,
+			Description: "List a project's statuses: the built-in stages (with whether the optional blocked / " +
+				"cancelled are shown on the project) and the project's custom statuses, each with the " +
+				"built-in stage it works like. Use it before setting an issue's custom_status.",
+			Parameters: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "workspace_id": {"type": "string", "description": "UUID of the workspace the project lives in."},
+    "project": {"type": "string", "description": "Project UUID, or the project's title (case-insensitive)."}
+  },
+  "required": ["workspace_id", "project"],
+  "additionalProperties": false
+}`),
+		},
+		{
+			Name: ToolCreateProjectStatus,
+			Description: "Add a custom status to a project. WRITE — owners and admins only. Every custom status " +
+				"works like one built-in stage (base_status) for agents, reviews and automations; pick the " +
+				"stage the user means (\"Waiting for client\" is usually in_progress).",
+			Parameters: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "workspace_id": {"type": "string", "description": "UUID of the workspace the project lives in."},
+    "project": {"type": "string", "description": "Project UUID, or the project's title (case-insensitive)."},
+    "name": {"type": "string", "description": "Status name, 1-40 characters, unique in the project."},
+    "base_status": {
+      "type": "string",
+      "enum": ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled"],
+      "description": "The built-in stage this status works like. Fixed once created."
+    }
+  },
+  "required": ["workspace_id", "project", "name", "base_status"],
+  "additionalProperties": false
+}`),
+		},
+		{
+			Name: ToolRenameProjectStatus,
+			Description: "Rename one of a project's custom statuses. WRITE — owners and admins only. Its stage " +
+				"cannot change; to move it to another stage, create a new status and delete this one.",
+			Parameters: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "workspace_id": {"type": "string", "description": "UUID of the workspace the project lives in."},
+    "project": {"type": "string", "description": "Project UUID, or the project's title (case-insensitive)."},
+    "status": {"type": "string", "description": "The custom status: its UUID or current name."},
+    "name": {"type": "string", "description": "New name, 1-40 characters."}
+  },
+  "required": ["workspace_id", "project", "status", "name"],
+  "additionalProperties": false
+}`),
+		},
+		{
+			Name: ToolSetProjectStatusVisibility,
+			Description: "Show or hide the optional built-in blocked or cancelled on a project's board and " +
+				"status pickers. WRITE — owners and admins only. Issues already in it keep it.",
+			Parameters: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "workspace_id": {"type": "string", "description": "UUID of the workspace the project lives in."},
+    "project": {"type": "string", "description": "Project UUID, or the project's title (case-insensitive)."},
+    "status": {"type": "string", "enum": ["blocked", "cancelled"]},
+    "visible": {"type": "boolean"}
+  },
+  "required": ["workspace_id", "project", "status", "visible"],
+  "additionalProperties": false
+}`),
+		},
+		{
+			Name: ToolDeleteProjectStatus,
+			Description: "Delete one of a project's custom statuses. DESTRUCTIVE — owners and admins only. " +
+				"Issues in it fall back to its built-in stage. Calling this changes nothing by itself — it " +
+				"returns a confirmation card, and the action runs only when the user presses Confirm on it. " +
+				"Say what would happen and that you are waiting for their click; never report it as done.",
+			Parameters: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "workspace_id": {"type": "string", "description": "UUID of the workspace the project lives in."},
+    "project": {"type": "string", "description": "Project UUID, or the project's title (case-insensitive)."},
+    "status": {"type": "string", "description": "The custom status: its UUID or name."}
+  },
+  "required": ["workspace_id", "project", "status"],
   "additionalProperties": false
 }`),
 		},

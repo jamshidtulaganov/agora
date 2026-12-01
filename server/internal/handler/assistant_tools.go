@@ -182,6 +182,16 @@ func (h *Handler) assistantDispatch(ctx context.Context, caller assistantCaller,
 		return h.assistantImportStatus(ctx, caller, args)
 
 	// --- mutations --------------------------------------------------------
+	case assistant.ToolListProjectStatuses:
+		return h.assistantListProjectStatuses(ctx, caller, args)
+	case assistant.ToolCreateProjectStatus:
+		return h.assistantCreateProjectStatus(ctx, caller, args)
+	case assistant.ToolRenameProjectStatus:
+		return h.assistantRenameProjectStatus(ctx, caller, args)
+	case assistant.ToolSetProjectStatusVisibility:
+		return h.assistantSetProjectStatusVisibility(ctx, caller, args)
+	case assistant.ToolDeleteProjectStatus:
+		return h.assistantDeleteProjectStatus(ctx, caller, args)
 	case assistant.ToolCreateIssue:
 		return h.assistantCreateIssue(ctx, caller, args)
 	case assistant.ToolUpdateIssue:
@@ -839,6 +849,7 @@ func (h *Handler) assistantSearchIssues(ctx context.Context, caller assistantCal
 			&sr.issue.UpdatedAt,
 			&sr.issue.Number,
 			&sr.issue.ProjectID,
+			&sr.issue.CustomStatusID,
 			&sr.totalCount,
 			&sr.matchSource,
 			&sr.matchedCommentContent,
@@ -940,10 +951,13 @@ type assistantIssueDetail struct {
 	// AdditionalAssigneeIDs are the members sharing the issue with the
 	// primary assignee — what update_issue's additional_assignee_ids replaces.
 	AdditionalAssigneeIDs []string `json:"additional_assignee_ids,omitempty"`
-	ProjectID             string   `json:"project_id,omitempty"`
-	ParentIssueID         string   `json:"parent_issue_id,omitempty"`
-	DueDate               string   `json:"due_date,omitempty"`
-	Archived              bool     `json:"archived,omitempty"`
+	// CustomStatus is the project custom status the issue is in (its name);
+	// Status then holds the stage it works like.
+	CustomStatus  string `json:"custom_status,omitempty"`
+	ProjectID     string `json:"project_id,omitempty"`
+	ParentIssueID string `json:"parent_issue_id,omitempty"`
+	DueDate       string `json:"due_date,omitempty"`
+	Archived      bool   `json:"archived,omitempty"`
 	// Labels and SprintID are what remove_issue_label and move_issue_to_sprint
 	// need to know before they act: "take the bug label off" is unanswerable
 	// from a list row, and re-reading the issue is the cheap way to get it.
@@ -995,6 +1009,13 @@ func (h *Handler) assistantGetIssue(ctx context.Context, caller assistantCaller,
 	detail.AdditionalAssigneeIDs = *coAssignees.AdditionalAssigneeIDs
 	if issue.ProjectID.Valid {
 		detail.ProjectID = uuidToString(issue.ProjectID)
+	}
+	if issue.CustomStatusID.Valid {
+		if st, err := h.Queries.GetProjectStatusInWorkspace(ctx, db.GetProjectStatusInWorkspaceParams{
+			ID: issue.CustomStatusID, WorkspaceID: issue.WorkspaceID,
+		}); err == nil {
+			detail.CustomStatus = st.Name
+		}
 	}
 	if issue.ParentIssueID.Valid {
 		detail.ParentIssueID = uuidToString(issue.ParentIssueID)

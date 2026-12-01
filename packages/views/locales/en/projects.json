@@ -283,5 +283,18 @@
     "save": "Save",
     "saved": "Risky modules saved",
     "save_failed": "Couldn't save the risky modules"
+  },
+  "statuses": {
+    "section_header": "Statuses",
+    "description": "Every project has the standard stages. Add your own status on top of a stage — it works like that stage for agents, reviews and automations.",
+    "show_optional": "Show {{status}}",
+    "add_label": "New status",
+    "add_placeholder": "e.g. Waiting for client",
+    "behaves_like": "Works like",
+    "add_button": "Add",
+    "rename_label": "Status name",
+    "delete_label": "Delete {{name}}",
+    "toast_deleted": "Deleted {{name}}. Its tasks moved to {{base}}.",
+    "toast_failed": "Couldn't update statuses"
   }
 }

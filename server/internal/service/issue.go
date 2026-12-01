@@ -87,6 +87,9 @@ type IssueCreateParams struct {
 	// the primary AssigneeType/AssigneeID. The caller validates membership and
 	// de-duplicates against the primary; rows are written inside the create tx.
 	AdditionalAssigneeIDs []pgtype.UUID
+	// CustomStatusID puts the new issue into one of its project's custom
+	// statuses. The caller validates it and sets Status to its base status.
+	CustomStatusID pgtype.UUID
 }
 
 // IssueCreateOpts groups optional knobs for IssueService.Create. Most
@@ -361,6 +364,17 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 		}); serr == nil {
 			issue = updated
 		}
+	}
+
+	if p.CustomStatusID.Valid {
+		updated, err := qtx.SetIssueCustomStatus(ctx, db.SetIssueCustomStatusParams{
+			ID:             issue.ID,
+			CustomStatusID: p.CustomStatusID,
+		})
+		if err != nil {
+			return IssueCreateResult{}, fmt.Errorf("set custom status: %w", err)
+		}
+		issue = updated
 	}
 
 	for _, userID := range p.AdditionalAssigneeIDs {

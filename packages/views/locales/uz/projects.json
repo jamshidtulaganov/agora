@@ -283,5 +283,18 @@
     "save": "Saqlash",
     "saved": "Xavfli modullar saqlandi",
     "save_failed": "Xavfli modullarni saqlab bo‘lmadi"
+  },
+  "statuses": {
+    "section_header": "Statuslar",
+    "description": "Har bir loyihada standart bosqichlar bor. Bosqich ustiga o‘z statusingizni qo‘shing — agentlar, tekshiruvlar va avtomatlashtirishlar uchun u shu bosqich kabi ishlaydi.",
+    "show_optional": "«{{status}}»ni ko‘rsatish",
+    "add_label": "Yangi status",
+    "add_placeholder": "masalan, Mijozni kutyapmiz",
+    "behaves_like": "Qaysi bosqich kabi",
+    "add_button": "Qo‘shish",
+    "rename_label": "Status nomi",
+    "delete_label": "«{{name}}»ni o‘chirish",
+    "toast_deleted": "«{{name}}» o‘chirildi. Uning vazifalari «{{base}}»ga o‘tkazildi.",
+    "toast_failed": "Statuslarni o‘zgartirib bo‘lmadi"
   }
 }

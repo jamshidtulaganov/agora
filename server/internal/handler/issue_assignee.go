@@ -237,6 +237,8 @@ type issueWriteFields struct {
 	// Additional: the request carried additional_assignee_ids (replace the
 	// co-assignee set with the desired list).
 	Additional bool
+	// CustomStatus: the request set custom_status_id (value or null).
+	CustomStatus bool
 }
 
 // issueTxResult is what updateIssueTx committed.
@@ -306,6 +308,12 @@ func (h *Handler) updateIssueTx(
 	}
 	if !set.ProjectID {
 		params.ProjectID = locked.ProjectID
+	}
+	if !set.CustomStatus {
+		// Kept from the locked row; the issue_custom_status_guard trigger
+		// drops it if this write moves the status off its base or the issue
+		// out of its project.
+		params.CustomStatusID = locked.CustomStatusID
 	}
 
 	issue, err := qtx.UpdateIssue(ctx, params)

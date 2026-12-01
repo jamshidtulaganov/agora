@@ -7,7 +7,7 @@ import { useQuery, type QueryKey } from "@tanstack/react-query";
 import { cn } from "@agora/ui/lib/utils";
 import { copyText } from "@agora/ui/lib/clipboard";
 import { toast } from "sonner";
-import type { Issue, IssueAssigneeGroup, ProjectStatus, ProjectPriority, UpdateIssueRequest } from "@agora/core/types";
+import type { Issue, IssueAssigneeGroup, IssueStatus, ProjectStatus, ProjectPriority, UpdateIssueRequest } from "@agora/core/types";
 import { useAuthStore } from "@agora/core/auth";
 import { useConfigStore } from "@agora/core/config";
 import { projectDetailOptions } from "@agora/core/projects/queries";
@@ -34,6 +34,11 @@ import { useWorkspacePaths } from "@agora/core/paths";
 import { useActorName } from "@agora/core/workspace/hooks";
 import { PROJECT_STATUS_ORDER, PROJECT_STATUS_CONFIG, PROJECT_PRIORITY_ORDER } from "@agora/core/projects/config";
 import { BOARD_STATUSES } from "@agora/core/issues/config";
+import {
+  PROJECT_BUILTIN_ORDER,
+  useProjectStatusSet,
+  visibleBuiltinStatuses,
+} from "@agora/core/projects/statuses";
 import { useStore } from "zustand";
 import { createIssueViewStore } from "@agora/core/issues/stores/view-store";
 import { ViewStoreProvider, useViewStore } from "@agora/core/issues/stores/view-store-context";
@@ -46,6 +51,7 @@ import { TitleEditor, ContentEditor, type ContentEditorRef } from "../../editor"
 import { PriorityIcon } from "../../issues/components/priority-icon";
 import { ProjectResourcesSection } from "./project-resources-section";
 import { ProjectDevServersSection } from "./project-dev-servers-section";
+import { ProjectStatusesSection } from "./project-statuses-section";
 import { ProjectSquadPicker } from "./project-squad-picker";
 import { ProjectAgentSetupSection } from "./project-agent-setup-section";
 import { ProjectBitrixSection } from "./project-bitrix-section";
@@ -232,15 +238,24 @@ function ProjectIssuesContent({
 
   const { data: childProgressMap = new Map() } = useQuery(childIssueProgressOptions(wsId));
 
+  // The project's own statuses: its visible built-ins (Blocked/Cancelled
+  // only when an admin turned them on) and its custom statuses, which the
+  // board renders as their own columns next to their base.
+  const statusSet = useProjectStatusSet(wsId, projectId);
+  // ProjectIssuesSurface loads the Cancelled bucket when the project shows
+  // Cancelled, so every visible built-in can be a column.
+  const projectBuiltins = useMemo(() => visibleBuiltinStatuses(statusSet), [statusSet]);
   const visibleStatuses = useMemo(() => {
     if (statusFilters.length > 0)
-      return BOARD_STATUSES.filter((s) => statusFilters.includes(s));
-    return BOARD_STATUSES;
-  }, [statusFilters]);
+      return projectBuiltins.filter((s) => statusFilters.includes(s));
+    return projectBuiltins;
+  }, [statusFilters, projectBuiltins]);
 
+  // Hidden built-ins stay reachable from the hidden-columns panel, so issues
+  // in a status the project hides (e.g. old Blocked ones) are never lost.
   const hiddenStatuses = useMemo(
-    () => BOARD_STATUSES.filter((s) => !visibleStatuses.includes(s)),
-    [visibleStatuses],
+    () => PROJECT_BUILTIN_ORDER.filter((s) => !visibleStatuses.includes(s) && BOARD_STATUSES.includes(s)),
+    [visibleStatuses, projectBuiltins],
   );
 
   const updateIssueMutation = useUpdateIssue();
@@ -304,6 +319,7 @@ function ProjectIssuesContent({
           myIssuesFilter={filter}
           sort={sort}
           projectId={projectId}
+          customStatuses={statusSet.custom}
         />
       )}
       {viewMode === "list" && (
@@ -369,7 +385,7 @@ function ProjectIssuesContent({
 
 function ProjectIssuesSurface({
   projectId,
-  scope,
+  scope: baseScope,
   filter,
   sprintMode,
 }: {
@@ -394,6 +410,17 @@ function ProjectIssuesSurface({
   const usesAssigneeBoard = viewMode === "board" && grouping === "assignee";
   const usesGantt = viewMode === "gantt";
 
+  // Boards normally never load Cancelled. A project that shows it loads that
+  // bucket too, under its own cache scope (the bucket list is not part of the
+  // cache key, and load-more finds the cache by scope).
+  const statusSet = useProjectStatusSet(wsId, projectId);
+  const showsCancelled = visibleBuiltinStatuses(statusSet).includes("cancelled");
+  const loadedStatuses = useMemo<IssueStatus[]>(
+    () => (showsCancelled ? [...BOARD_STATUSES, "cancelled"] : [...BOARD_STATUSES]),
+    [showsCancelled],
+  );
+  const scope = showsCancelled ? `${baseScope}+cancelled` : baseScope;
+
   const sort = useMemo(
     () => ({
       sort_by: sortBy,
@@ -405,14 +432,14 @@ function ProjectIssuesSurface({
   const assigneeGroupFilter = useMemo<AssigneeGroupedIssuesFilter>(
     () => ({
       ...filter,
-      statuses: statusFilters.length > 0 ? statusFilters : [...BOARD_STATUSES],
+      statuses: statusFilters.length > 0 ? statusFilters : loadedStatuses,
       priorities: priorityFilters,
       assignee_filters: assigneeFilters,
       include_no_assignee: includeNoAssignee,
       creator_filters: creatorFilters,
       label_ids: labelFilters,
     }),
-    [assigneeFilters, creatorFilters, filter, includeNoAssignee, labelFilters, priorityFilters, statusFilters],
+    [assigneeFilters, creatorFilters, filter, includeNoAssignee, labelFilters, priorityFilters, statusFilters, loadedStatuses],
   );
   const assigneeGroupsOptions = myIssueAssigneeGroupsOptions(
     wsId,
@@ -427,7 +454,7 @@ function ProjectIssuesSurface({
   // the current view so switching to Gantt doesn't re-trigger the full
   // per-status fetch in the background.
   const statusIssuesQuery = useQuery({
-    ...myIssueListOptions(wsId, scope, filter, undefined, sort),
+    ...myIssueListOptions(wsId, scope, filter, undefined, sort, loadedStatuses),
     enabled: !usesAssigneeBoard && !usesGantt,
   });
   const assigneeGroupsQuery = useQuery({
@@ -884,6 +911,9 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
 
       {/* Resources */}
       <ProjectResourcesSection projectId={projectId} />
+
+      {/* Statuses — custom statuses on top of the built-in stages */}
+      <ProjectStatusesSection projectId={projectId} />
 
       {/* Per-developer standing dev servers (preview per project → per user) */}
       <ProjectDevServersSection projectId={projectId} />

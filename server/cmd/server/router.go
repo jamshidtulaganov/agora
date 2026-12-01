@@ -1359,6 +1359,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// any member; write = owner/admin, human-only (an agent must
 					// not flip its own project's behavior mid-run).
 					r.Get("/config", h.GetProjectConfig)
+					// Per-project statuses (custom statuses on top of the
+					// built-ins + Blocked/Cancelled visibility). Read = any
+					// member; write = owner/admin, human-only.
+					r.Get("/statuses", h.ListProjectStatuses)
+					r.With(handler.RequireHumanActor).Post("/statuses", h.CreateProjectStatus)
+					r.With(handler.RequireHumanActor).Put("/statuses/visibility", h.SetProjectStatusVisibility)
+					r.With(handler.RequireHumanActor).Patch("/statuses/{statusId}", h.UpdateProjectStatus)
+					r.With(handler.RequireHumanActor).Delete("/statuses/{statusId}", h.DeleteProjectStatus)
 					r.With(handler.RequireHumanActor).Put("/config/{key}", h.SetProjectConfig)
 					r.With(handler.RequireHumanActor).Delete("/config/{key}", h.ResetProjectConfig)
 					// Per-developer standing dev servers ("preview per project →

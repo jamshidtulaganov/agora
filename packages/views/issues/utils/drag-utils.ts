@@ -9,7 +9,7 @@ import type { BoardColumnGroup } from "../components/board-column";
 
 export type DragMoveUpdates = Pick<
   UpdateIssueRequest,
-  "status" | "assignee_type" | "assignee_id" | "position"
+  "status" | "custom_status_id" | "assignee_type" | "assignee_id" | "position"
 >;
 
 const UNASSIGNED_GROUP_ID = "assignee:unassigned";
@@ -30,6 +30,22 @@ export function statusGroupId(status: IssueStatus): string {
   return `status:${status}`;
 }
 
+export function customStatusGroupId(customStatusId: string): string {
+  return `status:custom:${customStatusId}`;
+}
+
+/** Custom status ids that have their own column on this board. */
+export function boardCustomStatusIds(groups: BoardColumnGroup[]): Set<string> {
+  const ids = new Set<string>();
+  for (const g of groups) if (g.customStatus) ids.add(g.customStatus.id);
+  return ids;
+}
+
+/** The issue's custom status if it has a column on this board. */
+function boardCustomStatus(issue: Issue, customIds: Set<string>): string | null {
+  return issue.custom_status_id && customIds.has(issue.custom_status_id) ? issue.custom_status_id : null;
+}
+
 export function assigneeGroupId(
   type: IssueAssigneeType | null,
   id: string | null,
@@ -37,8 +53,15 @@ export function assigneeGroupId(
   return type && id ? `assignee:${type}:${id}` : UNASSIGNED_GROUP_ID;
 }
 
-export function getIssueGroupId(issue: Issue, grouping: IssueGrouping): string {
-  if (grouping === "status") return statusGroupId(issue.status);
+export function getIssueGroupId(
+  issue: Issue,
+  grouping: IssueGrouping,
+  customIds: Set<string> = new Set(),
+): string {
+  if (grouping === "status") {
+    const custom = boardCustomStatus(issue, customIds);
+    return custom ? customStatusGroupId(custom) : statusGroupId(issue.status);
+  }
   return assigneeGroupId(issue.assignee_type, issue.assignee_id);
 }
 
@@ -49,8 +72,9 @@ export function buildColumns(
 ): Record<string, string[]> {
   const cols: Record<string, string[]> = {};
   for (const group of groups) cols[group.id] = [];
+  const customIds = boardCustomStatusIds(groups);
   for (const issue of issues) {
-    const gid = getIssueGroupId(issue, grouping);
+    const gid = getIssueGroupId(issue, grouping, customIds);
     if (cols[gid]) cols[gid].push(issue.id);
   }
   return cols;
@@ -78,8 +102,13 @@ export function findColumn(
   return null;
 }
 
-export function issueMatchesGroup(issue: Issue, group: BoardColumnGroup): boolean {
-  if (group.status) return issue.status === group.status;
+export function issueMatchesGroup(
+  issue: Issue,
+  group: BoardColumnGroup,
+  customIds: Set<string> = new Set(),
+): boolean {
+  if (group.customStatus) return issue.custom_status_id === group.customStatus.id;
+  if (group.status) return issue.status === group.status && !boardCustomStatus(issue, customIds);
   return (
     (issue.assignee_type ?? null) === (group.assigneeType ?? null) &&
     (issue.assignee_id ?? null) === (group.assigneeId ?? null)
@@ -89,8 +118,18 @@ export function issueMatchesGroup(issue: Issue, group: BoardColumnGroup): boolea
 export function getMoveUpdates(
   group: BoardColumnGroup,
   position: number,
+  issue?: Issue,
+  customIds: Set<string> = new Set(),
 ): DragMoveUpdates {
-  if (group.status) return { status: group.status, position };
+  if (group.customStatus && group.status) {
+    return { status: group.status, custom_status_id: group.customStatus.id, position };
+  }
+  if (group.status) {
+    // Leaving a custom-status column for the plain built-in clears it.
+    return issue && boardCustomStatus(issue, customIds)
+      ? { status: group.status, custom_status_id: null, position }
+      : { status: group.status, position };
+  }
   return {
     assignee_type: group.assigneeType ?? null,
     assignee_id: group.assigneeId ?? null,

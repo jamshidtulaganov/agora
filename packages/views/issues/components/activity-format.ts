@@ -35,9 +35,12 @@ export function formatActivity(
     case "created":
       return t(($) => $.activity.created);
     case "status_changed":
+    case "custom_status_changed":
+      // Custom status names are recorded by value at change time, so a
+      // later rename or delete doesn't rewrite history.
       return t(($) => $.activity.status_changed, {
-        from: statusLabel(details.from ?? "?", t),
-        to: statusLabel(details.to ?? "?", t),
+        from: details.from_custom || statusLabel(details.from ?? "?", t),
+        to: details.to_custom || statusLabel(details.to ?? "?", t),
       });
     case "priority_changed":
       return t(($) => $.activity.priority_changed, {
