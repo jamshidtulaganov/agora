@@ -62,6 +62,10 @@ export interface Issue {
   // people only. Absent on paths that don't load it — treat absent as
   // "unknown, keep the cached value", an empty array as "none".
   additional_assignee_ids?: string[];
+  // The project's custom status the issue is in, or null. When set, `status`
+  // holds its base status (what agents/QA act on); the custom status only
+  // refines the label and board column. Absent on older backends.
+  custom_status_id?: string | null;
   position: number;
   // Calendar days as date-only "YYYY-MM-DD" (no time, no timezone). Use the
   // helpers in @agora/core/issues/date to format/compare — never `new Date()`

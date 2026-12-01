@@ -37,6 +37,8 @@ import {
   EMPTY_STALE_ISSUES,
   OrchestrationRunSchema,
   ListIssuesResponseSchema,
+  ProjectStatusSetSchema,
+  EMPTY_PROJECT_STATUS_SET,
   ListTestCasesResponseSchema,
   TestCaseSchema,
   parseDeployEnvironments,
@@ -2855,5 +2857,49 @@ describe("ConnectorConsentSchema", () => {
   it("keeps a well-formed response", () => {
     const parsed = ConnectorConsentSchema.parse({ client_id: "agora-claude", client_name: "Claude", cancel_url: "https://x/cb" });
     expect(parsed.client_name).toBe("Claude");
+  });
+});
+
+describe("ProjectStatusSetSchema", () => {
+  const good = {
+    builtin: [
+      { status: "todo", visible: true, optional: false },
+      { status: "blocked", visible: false, optional: true },
+    ],
+    custom: [{ id: "c1", project_id: "p1", name: "Waiting", base_status: "in_progress", position: 1 }],
+    can_manage: true,
+  };
+
+  it("parses a well-formed set", () => {
+    const parsed = ProjectStatusSetSchema.parse(good);
+    expect(parsed.custom[0]?.name).toBe("Waiting");
+    expect(parsed.builtin).toHaveLength(2);
+    expect(parsed.can_manage).toBe(true);
+  });
+
+  it("drops entries with an unknown status instead of failing the set", () => {
+    const parsed = ProjectStatusSetSchema.parse({
+      ...good,
+      builtin: [...good.builtin, { status: "triage", visible: true }],
+      custom: [...good.custom, { id: "c2", name: "Odd", base_status: "someday" }, { name: "no id", base_status: "todo" }],
+    });
+    expect(parsed.builtin.map((b) => b.status)).toEqual(["todo", "blocked"]);
+    expect(parsed.custom.map((c) => c.id)).toEqual(["c1"]);
+  });
+
+  it.each([
+    ["null arrays", { builtin: null, custom: null, can_manage: "yes" }],
+    ["missing fields", {}],
+  ])("degrades %s to empty lists", (_label, payload) => {
+    const parsed = ProjectStatusSetSchema.parse(payload);
+    expect(parsed.builtin).toEqual([]);
+    expect(parsed.custom).toEqual([]);
+    expect(parsed.can_manage).toBe(false);
+  });
+
+  it("falls back to the empty set through parseWithFallback", () => {
+    expect(parseWithFallback("not an object", ProjectStatusSetSchema, EMPTY_PROJECT_STATUS_SET, { endpoint: "test" })).toEqual(
+      EMPTY_PROJECT_STATUS_SET,
+    );
   });
 });

@@ -8,6 +8,8 @@ export const projectKeys = {
     [...projectKeys.all(wsId), "detail", id] as const,
   config: (wsId: string, id: string) =>
     [...projectKeys.detail(wsId, id), "config"] as const,
+  statuses: (wsId: string, id: string) =>
+    [...projectKeys.detail(wsId, id), "statuses"] as const,
 };
 
 export function projectListOptions(wsId: string) {
@@ -22,6 +24,20 @@ export function projectDetailOptions(wsId: string, id: string) {
   return queryOptions({
     queryKey: projectKeys.detail(wsId, id),
     queryFn: () => api.getProject(id),
+  });
+}
+
+/**
+ * The project's statuses (built-ins + custom). Pass a null/empty id for
+ * issues without a project: the query stays disabled and callers fall back to
+ * DEFAULT_PROJECT_STATUS_SET via effectiveStatusSet.
+ */
+export function projectStatusesOptions(wsId: string, id: string | null | undefined) {
+  return queryOptions({
+    queryKey: projectKeys.statuses(wsId, id ?? ""),
+    queryFn: () => api.getProjectStatuses(id!),
+    enabled: !!id,
+    staleTime: 60_000,
   });
 }
 

@@ -173,6 +173,9 @@ export type {
   CreateProjectResourceRequest,
   UpdateProjectResourceRequest,
   ListProjectResourcesResponse,
+  ProjectBuiltinStatus,
+  ProjectCustomStatus,
+  ProjectStatusSet,
 } from "./project";
 export type {
   Sprint,
