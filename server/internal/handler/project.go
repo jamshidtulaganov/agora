@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -578,7 +579,11 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	// query's COALESCE($settings, settings) replace the column. Omitted
 	// settings leave params.Settings nil → narg NULL → existing value kept.
 	if req.Settings != nil {
-		s, _ := json.Marshal(req.Settings)
+		s, err := mergeProtectedProjectSettings(prevProject.Settings, req.Settings)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "settings must be a JSON object")
+			return
+		}
 		params.Settings = s
 	}
 	project, err := h.Queries.UpdateProject(r.Context(), params)
@@ -930,4 +935,37 @@ func (h *Handler) SearchProjects(w http.ResponseWriter, r *http.Request) {
 		"projects": resp,
 		"total":    total,
 	})
+}
+
+// protectedProjectSettingKeys are project.settings keys owned by dedicated
+// owner/admin endpoints. The general project update lets any member replace
+// the settings blob, so these keys are always carried over from the stored
+// row there — a member (or a stale client) can neither set nor drop them.
+//
+//   - visible_optional_statuses: Blocked/Cancelled visibility
+//     (PUT /api/projects/{id}/statuses/visibility)
+//   - config: per-project pipeline overrides (PUT /api/projects/{id}/config/{key})
+var protectedProjectSettingKeys = []string{projectStatusSettingsKey, "config"}
+
+// mergeProtectedProjectSettings returns the incoming settings blob with every
+// protected key replaced by its stored value (or removed when not stored).
+func mergeProtectedProjectSettings(stored []byte, incoming any) ([]byte, error) {
+	raw, err := json.Marshal(incoming)
+	if err != nil {
+		return nil, err
+	}
+	var next map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &next); err != nil || next == nil {
+		return nil, errors.New("settings must be a JSON object")
+	}
+	var prev map[string]json.RawMessage
+	_ = json.Unmarshal(stored, &prev)
+	for _, key := range protectedProjectSettingKeys {
+		if v, ok := prev[key]; ok {
+			next[key] = v
+		} else {
+			delete(next, key)
+		}
+	}
+	return json.Marshal(next)
 }

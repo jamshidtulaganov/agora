@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 )
 
@@ -242,5 +243,97 @@ func TestIssueCustomStatus_UpdateCreateAndGuard(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("list response missing custom_status_id")
+	}
+}
+
+func projectSettings(t *testing.T, projectID string) map[string]any {
+	t.Helper()
+	var raw []byte
+	if err := testPool.QueryRow(context.Background(), `SELECT settings FROM project WHERE id = $1`, projectID).Scan(&raw); err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	out := map[string]any{}
+	_ = json.Unmarshal(raw, &out)
+	return out
+}
+
+// The general project update replaces the settings blob for any member; the
+// owner/admin-only keys must survive it unchanged (they have their own
+// endpoints), while ordinary keys still update.
+func TestUpdateProject_ProtectsOwnerOnlySettings(t *testing.T) {
+	projectID := newProjectForStatusTest(t, "Protected settings")
+	member := createCoAssigneeTestMember(t, "Settings Member", "settings-member@agora.test")
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE project SET settings = '{"visible_optional_statuses":["blocked"],"config":{"AGORA_QA_GATE_ENFORCED":"true"},"sprint_mode":false}' WHERE id = $1`,
+		projectID); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+
+	for _, who := range []string{member, ""} { // a plain member, then the owner
+		w := httptest.NewRecorder()
+		req := newRequest("PUT", "/api/projects/"+projectID+"?workspace_id="+testWorkspaceID, map[string]any{
+			"settings": map[string]any{
+				"visible_optional_statuses": []string{"blocked", "cancelled"},
+				"sprint_mode":               true,
+			},
+		})
+		if who != "" {
+			req.Header.Set("X-User-ID", who)
+		}
+		testHandler.UpdateProject(w, withURLParam(req, "id", projectID))
+		if w.Code != http.StatusOK {
+			t.Fatalf("update as %q: %d %s", who, w.Code, w.Body.String())
+		}
+		got := projectSettings(t, projectID)
+		vis, _ := got["visible_optional_statuses"].([]any)
+		if len(vis) != 1 || vis[0] != "blocked" {
+			t.Fatalf("update as %q changed visible_optional_statuses: %v", who, got["visible_optional_statuses"])
+		}
+		cfg, _ := got["config"].(map[string]any)
+		if cfg["AGORA_QA_GATE_ENFORCED"] != "true" {
+			t.Fatalf("update as %q dropped config: %v", who, got["config"])
+		}
+		if got["sprint_mode"] != true {
+			t.Fatalf("ordinary setting not applied: %v", got["sprint_mode"])
+		}
+	}
+}
+
+// Two admins toggling different optional statuses at the same time must
+// both land — the toggle is one atomic UPDATE, not read-modify-write.
+func TestSetProjectStatusVisibility_ConcurrentTogglesBothLand(t *testing.T) {
+	projectID := newProjectForStatusTest(t, "Concurrent toggles")
+	for round := 0; round < 10; round++ {
+		if _, err := testPool.Exec(context.Background(),
+			`UPDATE project SET settings = '{}' WHERE id = $1`, projectID); err != nil {
+			t.Fatalf("reset: %v", err)
+		}
+		var wg sync.WaitGroup
+		for _, status := range []string{"blocked", "cancelled"} {
+			wg.Add(1)
+			go func(status string) {
+				defer wg.Done()
+				w := httptest.NewRecorder()
+				testHandler.SetProjectStatusVisibility(w, projectStatusRequest("PUT", projectID, "/visibility", "",
+					map[string]any{"status": status, "visible": true}))
+				if w.Code != http.StatusOK {
+					t.Errorf("toggle %s: %d %s", status, w.Code, w.Body.String())
+				}
+			}(status)
+		}
+		wg.Wait()
+		vis, _ := projectSettings(t, projectID)["visible_optional_statuses"].([]any)
+		if len(vis) != 2 {
+			t.Fatalf("round %d: a concurrent toggle was lost: %v", round, vis)
+		}
+	}
+
+	// Hiding one keeps the other.
+	w := httptest.NewRecorder()
+	testHandler.SetProjectStatusVisibility(w, projectStatusRequest("PUT", projectID, "/visibility", "",
+		map[string]any{"status": "blocked", "visible": false}))
+	vis, _ := projectSettings(t, projectID)["visible_optional_statuses"].([]any)
+	if w.Code != http.StatusOK || len(vis) != 1 || vis[0] != "cancelled" {
+		t.Fatalf("hide blocked: %d %v", w.Code, vis)
 	}
 }

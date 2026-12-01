@@ -169,6 +169,70 @@ func (q *Queries) SetIssueCustomStatus(ctx context.Context, arg SetIssueCustomSt
 	return i, err
 }
 
+const setProjectOptionalStatusVisible = `-- name: SetProjectOptionalStatusVisible :one
+UPDATE project SET
+    settings = jsonb_set(
+        COALESCE(settings, '{}'::jsonb),
+        '{visible_optional_statuses}',
+        (
+            SELECT COALESCE(jsonb_agg(s ORDER BY s), '[]'::jsonb)
+            FROM (
+                SELECT DISTINCT s FROM (
+                    SELECT jsonb_array_elements_text(
+                        CASE WHEN jsonb_typeof(settings->'visible_optional_statuses') = 'array'
+                             THEN settings->'visible_optional_statuses'
+                             ELSE '[]'::jsonb END
+                    ) AS s
+                    UNION ALL
+                    SELECT $1::text WHERE $2::bool
+                ) all_s
+                WHERE s <> $1::text OR $2::bool
+            ) kept
+        ),
+        true
+    ),
+    updated_at = now()
+WHERE id = $3 AND workspace_id = $4
+RETURNING id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, settings, squad_id
+`
+
+type SetProjectOptionalStatusVisibleParams struct {
+	Status      string      `json:"status"`
+	Visible     bool        `json:"visible"`
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+// Shows or hides one optional built-in (blocked / cancelled) in
+// settings.visible_optional_statuses as a single atomic UPDATE: the new list
+// is computed from the row being updated, so two admins toggling different
+// statuses at once both land (no read-modify-write in the handler).
+func (q *Queries) SetProjectOptionalStatusVisible(ctx context.Context, arg SetProjectOptionalStatusVisibleParams) (Project, error) {
+	row := q.db.QueryRow(ctx, setProjectOptionalStatusVisible,
+		arg.Status,
+		arg.Visible,
+		arg.ID,
+		arg.WorkspaceID,
+	)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Title,
+		&i.Description,
+		&i.Icon,
+		&i.Status,
+		&i.LeadType,
+		&i.LeadID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Priority,
+		&i.Settings,
+		&i.SquadID,
+	)
+	return i, err
+}
+
 const updateProjectStatus = `-- name: UpdateProjectStatus :one
 UPDATE project_status SET
     name = COALESCE($1, name),

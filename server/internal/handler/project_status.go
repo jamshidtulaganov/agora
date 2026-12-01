@@ -320,24 +320,11 @@ func (h *Handler) SetProjectStatusVisibility(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "only blocked and cancelled can be shown or hidden")
 		return
 	}
-	enabled := visibleOptionalStatuses(project.Settings)
-	if req.Visible {
-		enabled[req.Status] = true
-	} else {
-		delete(enabled, req.Status)
-	}
-	list := make([]string, 0, len(enabled))
-	for _, s := range projectStatusBuiltins {
-		if enabled[s] {
-			list = append(list, s)
-		}
-	}
-	value, _ := json.Marshal(list)
-	updated, err := h.Queries.SetProjectSettingKey(r.Context(), db.SetProjectSettingKeyParams{
+	updated, err := h.Queries.SetProjectOptionalStatusVisible(r.Context(), db.SetProjectOptionalStatusVisibleParams{
+		Status:      req.Status,
+		Visible:     req.Visible,
 		ID:          project.ID,
 		WorkspaceID: project.WorkspaceID,
-		Key:         projectStatusSettingsKey,
-		Value:       value,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save project statuses")

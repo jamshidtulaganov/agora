@@ -31,3 +31,33 @@ WHERE id = $1 AND workspace_id = $2;
 UPDATE issue SET custom_status_id = $2
 WHERE id = $1
 RETURNING *;
+
+-- name: SetProjectOptionalStatusVisible :one
+-- Shows or hides one optional built-in (blocked / cancelled) in
+-- settings.visible_optional_statuses as a single atomic UPDATE: the new list
+-- is computed from the row being updated, so two admins toggling different
+-- statuses at once both land (no read-modify-write in the handler).
+UPDATE project SET
+    settings = jsonb_set(
+        COALESCE(settings, '{}'::jsonb),
+        '{visible_optional_statuses}',
+        (
+            SELECT COALESCE(jsonb_agg(s ORDER BY s), '[]'::jsonb)
+            FROM (
+                SELECT DISTINCT s FROM (
+                    SELECT jsonb_array_elements_text(
+                        CASE WHEN jsonb_typeof(settings->'visible_optional_statuses') = 'array'
+                             THEN settings->'visible_optional_statuses'
+                             ELSE '[]'::jsonb END
+                    ) AS s
+                    UNION ALL
+                    SELECT sqlc.arg('status')::text WHERE sqlc.arg('visible')::bool
+                ) all_s
+                WHERE s <> sqlc.arg('status')::text OR sqlc.arg('visible')::bool
+            ) kept
+        ),
+        true
+    ),
+    updated_at = now()
+WHERE id = sqlc.arg('id') AND workspace_id = sqlc.arg('workspace_id')
+RETURNING *;
