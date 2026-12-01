@@ -2892,6 +2892,14 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	_, touchedAdditional := rawFields["additional_assignee_ids"]
 	var desiredAdditional []pgtype.UUID
 	if touchedAdditional {
+		// Joining the co-assignee set grants read access through the visibility
+		// gate, so a restricted (non-owner) member may only change it on an
+		// issue they can already see. 404, like the read gate, so the issue's
+		// existence is not revealed.
+		if h.issueAccessDenied(r, prevIssue) {
+			writeError(w, http.StatusNotFound, "issue not found")
+			return
+		}
 		desiredAdditional, ok = h.parseAdditionalAssignees(w, r.Context(), prevIssue.WorkspaceID, req.AdditionalAssigneeIDs, params.AssigneeType, params.AssigneeID)
 		if !ok {
 			return

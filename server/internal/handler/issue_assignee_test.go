@@ -172,6 +172,30 @@ func TestIssueAdditionalAssignees(t *testing.T) {
 		t.Fatalf("bad uuid: expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 
+	// A restricted (non-owner) member cannot add themselves to an issue they
+	// cannot see: carol is neither creator nor assignee.
+	carol := createCoAssigneeTestMember(t, "Co Carol", "co-assignee-carol@agora.test")
+	w = httptest.NewRecorder()
+	req := withURLParam(newRequest("PUT", "/api/issues/"+created.ID, map[string]any{
+		"additional_assignee_ids": []string{alice, carol},
+	}), "id", created.ID)
+	req.Header.Set("X-User-ID", carol)
+	testHandler.UpdateIssue(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("restricted self-add: expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// A restricted member who is already on the issue (alice) may change it.
+	w = httptest.NewRecorder()
+	req = withURLParam(newRequest("PUT", "/api/issues/"+created.ID, map[string]any{
+		"additional_assignee_ids": []string{alice, carol},
+	}), "id", created.ID)
+	req.Header.Set("X-User-ID", alice)
+	testHandler.UpdateIssue(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("co-assignee edit: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
 	// Empty list clears.
 	w, updated = updateIssueForTest(t, created.ID, map[string]any{"additional_assignee_ids": []string{}})
 	if w.Code != http.StatusOK {
