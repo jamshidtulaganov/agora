@@ -137,12 +137,17 @@ jobs:
   deploy:
     # Render cannot auto-deploy this repo: it is connected as a public repo URL,
     # so Render never receives GitHub push events and `autoDeploy` never fires.
-    # CI deploys instead, and only after every job above passed on master. Each
-    # service's deploy hook lives in a repo secret (Render dashboard → service →
-    # Settings → Deploy Hook). An unset secret skips that service with a warning
-    # rather than failing the run, so forks and new clones stay green.
+    # CI deploys instead, once the backend and frontend jobs passed on master.
+    # The installer job is deliberately NOT a gate: it tests scripts/install.sh,
+    # which Render never ships, and its macos-latest runner regularly sits in
+    # the queue until GitHub cancels it — which used to skip the deploy of a
+    # perfectly green build. It still runs and reports on every push/PR.
+    # Each service's deploy hook lives in a repo secret (Render dashboard →
+    # service → Settings → Deploy Hook). An unset secret skips that service
+    # with a warning rather than failing the run, so forks and new clones stay
+    # green.
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: [frontend, backend, installer]
+    needs: [frontend, backend]
     runs-on: ubuntu-latest
     steps:
       - name: Trigger Render deploys for this commit
