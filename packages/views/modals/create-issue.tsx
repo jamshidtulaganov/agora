@@ -216,6 +216,8 @@ export function ManualCreatePanel({
     setAssigneeType(type); setAssigneeId(id);
     setDraft({ assigneeType: type, assigneeId: id });
   };
+  // Extra members sharing the new issue with the primary assignee.
+  const [additionalAssigneeIds, setAdditionalAssigneeIds] = useState<string[]>([]);
   const updateStartDate = (v: string | null) => { setStartDate(v); setDraft({ startDate: v }); };
   const updateDueDate = (v: string | null) => { setDueDate(v); setDraft({ dueDate: v }); };
 
@@ -260,6 +262,7 @@ export function ManualCreatePanel({
         priority,
         assignee_type: assigneeType,
         assignee_id: assigneeId,
+        additional_assignee_ids: additionalAssigneeIds.length > 0 ? additionalAssigneeIds : undefined,
         start_date: startDate || undefined,
         due_date: dueDate || undefined,
         attachment_ids: activeAttachmentIds.length > 0 ? activeAttachmentIds : undefined,
@@ -569,10 +572,13 @@ export function ManualCreatePanel({
               <AssigneePicker
                 assigneeType={assigneeType ?? null}
                 assigneeId={assigneeId ?? null}
-                onUpdate={(u) => updateAssignee(
-                  u.assignee_type ?? undefined,
-                  u.assignee_id ?? undefined,
-                )}
+                additionalAssigneeIds={additionalAssigneeIds}
+                onUpdate={(u) => {
+                  if ("assignee_type" in u || "assignee_id" in u) {
+                    updateAssignee(u.assignee_type ?? undefined, u.assignee_id ?? undefined);
+                  }
+                  if (u.additional_assignee_ids) setAdditionalAssigneeIds(u.additional_assignee_ids);
+                }}
                 triggerRender={<PillButton />}
                 align="start"
               />

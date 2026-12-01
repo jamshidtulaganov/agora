@@ -15,8 +15,10 @@ WHERE i.workspace_id = $1
   AND (sqlc.narg('include_archived')::bool IS TRUE OR i.archived_at IS NULL)
   AND (sqlc.narg('status')::text IS NULL OR i.status = sqlc.narg('status'))
   AND (sqlc.narg('priority')::text IS NULL OR i.priority = sqlc.narg('priority'))
-  AND (sqlc.narg('assignee_id')::uuid IS NULL OR i.assignee_id = sqlc.narg('assignee_id'))
-  AND (sqlc.narg('assignee_ids')::uuid[] IS NULL OR i.assignee_id = ANY(sqlc.narg('assignee_ids')::uuid[]))
+  AND (sqlc.narg('assignee_id')::uuid IS NULL OR i.assignee_id = sqlc.narg('assignee_id')
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('assignee_id')::uuid))
+  AND (sqlc.narg('assignee_ids')::uuid[] IS NULL OR i.assignee_id = ANY(sqlc.narg('assignee_ids')::uuid[])
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = ANY(sqlc.narg('assignee_ids')::uuid[])))
   AND (sqlc.narg('creator_id')::uuid IS NULL OR i.creator_id = sqlc.narg('creator_id'))
   AND (sqlc.narg('project_id')::uuid IS NULL OR i.project_id = sqlc.narg('project_id'))
   AND (sqlc.narg('scheduled')::bool IS NULL OR (i.start_date IS NOT NULL OR i.due_date IS NOT NULL))
@@ -70,6 +72,7 @@ WHERE i.workspace_id = $1
     sqlc.narg('restrict_to_user')::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = sqlc.narg('restrict_to_user')::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1 AND a.owner_id = sqlc.narg('restrict_to_user')::uuid))
@@ -129,6 +132,7 @@ SELECT EXISTS (
   WHERE (
       (i.creator_type = 'member' AND i.creator_id = @user_id)
       OR (i.assignee_type = 'member' AND i.assignee_id = @user_id)
+      OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = @user_id)
       OR (i.assignee_type = 'agent' AND i.assignee_id IN (
             SELECT a.id FROM agent a WHERE a.workspace_id = @workspace_id AND a.owner_id = @user_id))
       OR (i.assignee_type = 'squad' AND i.assignee_id IN (
@@ -253,8 +257,10 @@ FROM issue i
 WHERE i.workspace_id = $1
   AND i.status NOT IN ('done', 'cancelled')
   AND (sqlc.narg('priority')::text IS NULL OR i.priority = sqlc.narg('priority'))
-  AND (sqlc.narg('assignee_id')::uuid IS NULL OR i.assignee_id = sqlc.narg('assignee_id'))
-  AND (sqlc.narg('assignee_ids')::uuid[] IS NULL OR i.assignee_id = ANY(sqlc.narg('assignee_ids')::uuid[]))
+  AND (sqlc.narg('assignee_id')::uuid IS NULL OR i.assignee_id = sqlc.narg('assignee_id')
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('assignee_id')::uuid))
+  AND (sqlc.narg('assignee_ids')::uuid[] IS NULL OR i.assignee_id = ANY(sqlc.narg('assignee_ids')::uuid[])
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = ANY(sqlc.narg('assignee_ids')::uuid[])))
   AND (sqlc.narg('creator_id')::uuid IS NULL OR i.creator_id = sqlc.narg('creator_id'))
   AND (sqlc.narg('project_id')::uuid IS NULL OR i.project_id = sqlc.narg('project_id'))
   AND (sqlc.narg('metadata_filter')::jsonb IS NULL OR i.metadata @> sqlc.narg('metadata_filter')::jsonb)
@@ -295,6 +301,7 @@ WHERE i.workspace_id = $1
     sqlc.narg('restrict_to_user')::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = sqlc.narg('restrict_to_user')::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1 AND a.owner_id = sqlc.narg('restrict_to_user')::uuid))
@@ -330,8 +337,10 @@ WHERE i.workspace_id = $1
   AND (sqlc.narg('include_archived')::bool IS TRUE OR i.archived_at IS NULL)
   AND (sqlc.narg('status')::text IS NULL OR i.status = sqlc.narg('status'))
   AND (sqlc.narg('priority')::text IS NULL OR i.priority = sqlc.narg('priority'))
-  AND (sqlc.narg('assignee_id')::uuid IS NULL OR i.assignee_id = sqlc.narg('assignee_id'))
-  AND (sqlc.narg('assignee_ids')::uuid[] IS NULL OR i.assignee_id = ANY(sqlc.narg('assignee_ids')::uuid[]))
+  AND (sqlc.narg('assignee_id')::uuid IS NULL OR i.assignee_id = sqlc.narg('assignee_id')
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('assignee_id')::uuid))
+  AND (sqlc.narg('assignee_ids')::uuid[] IS NULL OR i.assignee_id = ANY(sqlc.narg('assignee_ids')::uuid[])
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = ANY(sqlc.narg('assignee_ids')::uuid[])))
   AND (sqlc.narg('creator_id')::uuid IS NULL OR i.creator_id = sqlc.narg('creator_id'))
   AND (sqlc.narg('project_id')::uuid IS NULL OR i.project_id = sqlc.narg('project_id'))
   AND (sqlc.narg('scheduled')::bool IS NULL OR (i.start_date IS NOT NULL OR i.due_date IS NOT NULL))
@@ -372,6 +381,7 @@ WHERE i.workspace_id = $1
     sqlc.narg('restrict_to_user')::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = sqlc.narg('restrict_to_user')::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1 AND a.owner_id = sqlc.narg('restrict_to_user')::uuid))
@@ -403,8 +413,10 @@ WHERE i.workspace_id = $1
   AND (sqlc.narg('include_archived')::bool IS TRUE OR i.archived_at IS NULL)
   AND (sqlc.narg('status')::text IS NULL OR i.status = sqlc.narg('status'))
   AND (sqlc.narg('priority')::text IS NULL OR i.priority = sqlc.narg('priority'))
-  AND (sqlc.narg('assignee_id')::uuid IS NULL OR i.assignee_id = sqlc.narg('assignee_id'))
-  AND (sqlc.narg('assignee_ids')::uuid[] IS NULL OR i.assignee_id = ANY(sqlc.narg('assignee_ids')::uuid[]))
+  AND (sqlc.narg('assignee_id')::uuid IS NULL OR i.assignee_id = sqlc.narg('assignee_id')
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('assignee_id')::uuid))
+  AND (sqlc.narg('assignee_ids')::uuid[] IS NULL OR i.assignee_id = ANY(sqlc.narg('assignee_ids')::uuid[])
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = ANY(sqlc.narg('assignee_ids')::uuid[])))
   AND (sqlc.narg('creator_id')::uuid IS NULL OR i.creator_id = sqlc.narg('creator_id'))
   AND (sqlc.narg('project_id')::uuid IS NULL OR i.project_id = sqlc.narg('project_id'))
   AND (sqlc.narg('scheduled')::bool IS NULL OR (i.start_date IS NOT NULL OR i.due_date IS NOT NULL))
@@ -445,6 +457,7 @@ WHERE i.workspace_id = $1
     sqlc.narg('restrict_to_user')::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = sqlc.narg('restrict_to_user')::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1 AND a.owner_id = sqlc.narg('restrict_to_user')::uuid))
@@ -482,6 +495,7 @@ WHERE i.workspace_id = sqlc.arg('workspace_id')
     sqlc.narg('restrict_to_user')::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = sqlc.narg('restrict_to_user')::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = sqlc.arg('workspace_id') AND a.owner_id = sqlc.narg('restrict_to_user')::uuid))
@@ -532,6 +546,7 @@ WHERE i.workspace_id = sqlc.arg('workspace_id')
     sqlc.narg('restrict_to_user')::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = sqlc.narg('restrict_to_user')::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = sqlc.arg('workspace_id') AND a.owner_id = sqlc.narg('restrict_to_user')::uuid))
@@ -622,6 +637,7 @@ WITH candidate AS (
         sqlc.narg('restrict_to_user')::uuid IS NULL
         OR (i.creator_type = 'member' AND i.creator_id = sqlc.narg('restrict_to_user')::uuid)
         OR (i.assignee_type = 'member' AND i.assignee_id = sqlc.narg('restrict_to_user')::uuid)
+        OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('restrict_to_user')::uuid)
         OR (i.assignee_type = 'agent' AND i.assignee_id IN (
               SELECT a.id FROM agent a
                WHERE a.workspace_id = sqlc.arg('workspace_id')

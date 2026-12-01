@@ -312,6 +312,8 @@
     "assigned_to": "{{name}}ga tayinladi",
     "removed_assignee": "mas’ulni olib tashladi",
     "changed_assignee": "mas’ulni o‘zgartirdi",
+    "assignee_added": "{{name}}ni mas’ul sifatida qo‘shdi",
+    "assignee_removed": "{{name}}ni mas’ullar ro‘yxatidan olib tashladi",
     "status_changed": "holatni {{from}} dan {{to}} ga o‘zgartirdi",
     "priority_changed": "muhimlikni {{from}} dan {{to}} ga o‘zgartirdi",
     "start_date_set": "boshlanish sanasini {{date}} qilib belgiladi",

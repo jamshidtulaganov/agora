@@ -22,6 +22,7 @@ WHERE i.workspace_id = $1
     $2::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = $2::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = $2::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $2::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1 AND a.owner_id = $2::uuid))
@@ -119,8 +120,10 @@ WHERE i.workspace_id = $1
   AND ($2::bool IS TRUE OR i.archived_at IS NULL)
   AND ($3::text IS NULL OR i.status = $3)
   AND ($4::text IS NULL OR i.priority = $4)
-  AND ($5::uuid IS NULL OR i.assignee_id = $5)
-  AND ($6::uuid[] IS NULL OR i.assignee_id = ANY($6::uuid[]))
+  AND ($5::uuid IS NULL OR i.assignee_id = $5
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $5::uuid))
+  AND ($6::uuid[] IS NULL OR i.assignee_id = ANY($6::uuid[])
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = ANY($6::uuid[])))
   AND ($7::uuid IS NULL OR i.creator_id = $7)
   AND ($8::uuid IS NULL OR i.project_id = $8)
   AND ($9::bool IS NULL OR (i.start_date IS NOT NULL OR i.due_date IS NOT NULL))
@@ -161,6 +164,7 @@ WHERE i.workspace_id = $1
     $12::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = $12::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = $12::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $12::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1 AND a.owner_id = $12::uuid))
@@ -231,8 +235,10 @@ WHERE i.workspace_id = $1
   AND ($2::bool IS TRUE OR i.archived_at IS NULL)
   AND ($3::text IS NULL OR i.status = $3)
   AND ($4::text IS NULL OR i.priority = $4)
-  AND ($5::uuid IS NULL OR i.assignee_id = $5)
-  AND ($6::uuid[] IS NULL OR i.assignee_id = ANY($6::uuid[]))
+  AND ($5::uuid IS NULL OR i.assignee_id = $5
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $5::uuid))
+  AND ($6::uuid[] IS NULL OR i.assignee_id = ANY($6::uuid[])
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = ANY($6::uuid[])))
   AND ($7::uuid IS NULL OR i.creator_id = $7)
   AND ($8::uuid IS NULL OR i.project_id = $8)
   AND ($9::bool IS NULL OR (i.start_date IS NOT NULL OR i.due_date IS NOT NULL))
@@ -273,6 +279,7 @@ WHERE i.workspace_id = $1
     $12::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = $12::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = $12::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $12::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1 AND a.owner_id = $12::uuid))
@@ -832,6 +839,7 @@ SELECT EXISTS (
   WHERE (
       (i.creator_type = 'member' AND i.creator_id = $1)
       OR (i.assignee_type = 'member' AND i.assignee_id = $1)
+      OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $1)
       OR (i.assignee_type = 'agent' AND i.assignee_id IN (
             SELECT a.id FROM agent a WHERE a.workspace_id = $2 AND a.owner_id = $1))
       OR (i.assignee_type = 'squad' AND i.assignee_id IN (
@@ -933,6 +941,7 @@ WHERE i.workspace_id = $1
     $3::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = $3::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = $3::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $3::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1 AND a.owner_id = $3::uuid))
@@ -1015,8 +1024,10 @@ WHERE i.workspace_id = $1
   AND ($4::bool IS TRUE OR i.archived_at IS NULL)
   AND ($5::text IS NULL OR i.status = $5)
   AND ($6::text IS NULL OR i.priority = $6)
-  AND ($7::uuid IS NULL OR i.assignee_id = $7)
-  AND ($8::uuid[] IS NULL OR i.assignee_id = ANY($8::uuid[]))
+  AND ($7::uuid IS NULL OR i.assignee_id = $7
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $7::uuid))
+  AND ($8::uuid[] IS NULL OR i.assignee_id = ANY($8::uuid[])
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = ANY($8::uuid[])))
   AND ($9::uuid IS NULL OR i.creator_id = $9)
   AND ($10::uuid IS NULL OR i.project_id = $10)
   AND ($11::bool IS NULL OR (i.start_date IS NOT NULL OR i.due_date IS NOT NULL))
@@ -1070,6 +1081,7 @@ WHERE i.workspace_id = $1
     $14::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = $14::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = $14::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $14::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1 AND a.owner_id = $14::uuid))
@@ -1200,8 +1212,10 @@ FROM issue i
 WHERE i.workspace_id = $1
   AND i.status NOT IN ('done', 'cancelled')
   AND ($2::text IS NULL OR i.priority = $2)
-  AND ($3::uuid IS NULL OR i.assignee_id = $3)
-  AND ($4::uuid[] IS NULL OR i.assignee_id = ANY($4::uuid[]))
+  AND ($3::uuid IS NULL OR i.assignee_id = $3
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $3::uuid))
+  AND ($4::uuid[] IS NULL OR i.assignee_id = ANY($4::uuid[])
+       OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = ANY($4::uuid[])))
   AND ($5::uuid IS NULL OR i.creator_id = $5)
   AND ($6::uuid IS NULL OR i.project_id = $6)
   AND ($7::jsonb IS NULL OR i.metadata @> $7::jsonb)
@@ -1242,6 +1256,7 @@ WHERE i.workspace_id = $1
     $9::uuid IS NULL
     OR (i.creator_type = 'member' AND i.creator_id = $9::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = $9::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $9::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1 AND a.owner_id = $9::uuid))
@@ -1361,6 +1376,7 @@ WITH candidate AS (
         $3::uuid IS NULL
         OR (i.creator_type = 'member' AND i.creator_id = $3::uuid)
         OR (i.assignee_type = 'member' AND i.assignee_id = $3::uuid)
+        OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $3::uuid)
         OR (i.assignee_type = 'agent' AND i.assignee_id IN (
               SELECT a.id FROM agent a
                WHERE a.workspace_id = $1

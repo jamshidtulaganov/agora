@@ -65,13 +65,15 @@ func TestUpdateIssue_SquadPrivateLeader_PlainMemberBlocked(t *testing.T) {
 		testPool.Exec(context.Background(), `DELETE FROM squad WHERE id = $1`, squadID)
 	})
 
-	// Create an unassigned issue as workspace owner.
+	// Create an unassigned issue the plain member can see (they created it),
+	// so the request reaches the private-leader gate instead of the write-side
+	// visibility gate.
 	var issueID string
 	if err := testPool.QueryRow(ctx, `
 		INSERT INTO issue (workspace_id, creator_type, creator_id, title)
 		VALUES ($1, 'member', $2, 'update target')
 		RETURNING id
-	`, testWorkspaceID, testUserID).Scan(&issueID); err != nil {
+	`, testWorkspaceID, memberID).Scan(&issueID); err != nil {
 		t.Fatalf("create issue: %v", err)
 	}
 	t.Cleanup(func() {
@@ -171,6 +173,10 @@ func TestComment_SquadPrivateLeader_PlainMemberNoEnqueue(t *testing.T) {
 		testPool.Exec(context.Background(), `DELETE FROM comment WHERE issue_id = $1`, issueID)
 		testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, issueID)
 	})
+
+	// The plain member is on the issue (co-assignee) so they can see it and
+	// the comment reaches the private-leader trigger guard.
+	shareIssueWithMember(t, issueID, memberID)
 
 	// Plain member posts a plain comment (not a @mention).
 	w := httptest.NewRecorder()

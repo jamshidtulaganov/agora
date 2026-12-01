@@ -1925,6 +1925,7 @@ func TestCreateSliceActionExplicitPrivateAgentForbidden(t *testing.T) {
 	privateAgentID, _, plainMemberID := privateAgentTestFixture(t)
 
 	issueID := sliceActionTestIssue(t, "", "")
+	shareIssueWithMember(t, issueID, plainMemberID)
 
 	w := httptest.NewRecorder()
 	req := newRequestAs(plainMemberID, "POST", "/api/issues/"+issueID+"/slice-actions", map[string]any{
@@ -1971,6 +1972,7 @@ func TestCreateSliceActionPrivateAssigneeFallsBack(t *testing.T) {
 
 	// Issue assigned to the private agent the caller cannot access.
 	issueID := sliceActionTestIssue(t, "agent", privateAgentID)
+	shareIssueWithMember(t, issueID, plainMemberID)
 
 	w := httptest.NewRecorder()
 	req := newRequestAs(plainMemberID, "POST", "/api/issues/"+issueID+"/slice-actions", map[string]any{
@@ -2019,6 +2021,7 @@ func TestCreateSliceActionPrivateAssigneeNoOwnAgent(t *testing.T) {
 	privateAgentID, _, plainMemberID := privateAgentTestFixture(t)
 
 	issueID := sliceActionTestIssue(t, "agent", privateAgentID)
+	shareIssueWithMember(t, issueID, plainMemberID)
 
 	w := httptest.NewRecorder()
 	req := newRequestAs(plainMemberID, "POST", "/api/issues/"+issueID+"/slice-actions", map[string]any{

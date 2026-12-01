@@ -322,6 +322,9 @@ func (h *Hub) Run() {
 			h.subscribe(client, ScopeWorkspace, client.workspaceID)
 			if client.userID != "" {
 				h.subscribe(client, ScopeUser, client.userID)
+				if client.workspaceID != "" {
+					h.subscribe(client, ScopeMember, MemberScopeID(client.workspaceID, client.userID))
+				}
 			}
 			slog.Info("ws client connected", "workspace_id", client.workspaceID, "user_id", client.userID, "total_clients", total)
 
@@ -491,6 +494,22 @@ func (h *Hub) BroadcastToScopeDedup(scopeType, scopeID string, message []byte, e
 	}
 	key := sk(scopeType, scopeID)
 
+	// A member-revoked control frame closes the member's connections to the
+	// workspace instead of being delivered. It travels through the relays as
+	// an ordinary member-scope message, so every node closes its own sockets.
+	if scopeType == ScopeMember && isMemberRevokedFrame(message) {
+		h.mu.RLock()
+		victims := make([]*Client, 0, len(h.rooms[key]))
+		for client := range h.rooms[key] {
+			victims = append(victims, client)
+		}
+		h.mu.RUnlock()
+		if len(victims) > 0 {
+			h.dropClients(victims)
+		}
+		return
+	}
+
 	h.mu.RLock()
 	clients := h.rooms[key]
 	var slow []*Client
@@ -609,7 +628,12 @@ func (h *Hub) fanoutUser(userID string, message []byte, excludeWorkspace, eventI
 func (h *Hub) evictSlow(slow []*Client) {
 	M.MessagesDroppedTotal.Add(int64(len(slow)))
 	M.SlowEvictionsTotal.Add(int64(len(slow)))
+	h.dropClients(slow)
+}
 
+// dropClients unregisters clients from every room and closes their send
+// channel, which ends the write pump and the connection.
+func (h *Hub) dropClients(slow []*Client) {
 	h.mu.Lock()
 	evicted := 0
 	type emptied struct {

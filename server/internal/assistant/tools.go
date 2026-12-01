@@ -1028,6 +1028,12 @@ func ToolSpecs() []llm.Tool {
       "description": "Must be sent together with assignee_id."
     },
     "assignee_id": {"type": "string", "description": "UUID of the member, agent or squad. Must be sent together with assignee_type."},
+    "additional_assignee_ids": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 20,
+      "description": "Optional extra members (user UUIDs from list_members) who share the issue with the primary assignee. Members only."
+    },
     "due_date": {"type": "string", "description": "Optional due date as YYYY-MM-DD."}
   },
   "required": ["workspace_id", "title"],
@@ -1061,6 +1067,12 @@ func ToolSpecs() []llm.Tool {
       "description": "Must be sent together with assignee_id."
     },
     "assignee_id": {"type": "string", "description": "UUID of the new assignee. Must be sent together with assignee_type."},
+    "additional_assignee_ids": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 20,
+      "description": "Extra members (user UUIDs from list_members) sharing the issue with the primary assignee. REPLACES the whole set: read the current list with get_issue first to add or remove one person; [] clears it."
+    },
     "project_id": {"type": "string", "description": "The project to move the issue into — a UUID from list_projects or the project title — or an empty string to take it out of its project."},
     "parent_issue_id": {"type": "string", "description": "The issue that becomes the parent, as an identifier (MUL-123) or UUID, or an empty string to detach from the current parent."},
     "due_date": {"type": "string", "description": "Due date as YYYY-MM-DD, or an empty string to clear it."}

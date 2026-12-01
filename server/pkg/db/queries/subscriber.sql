@@ -17,3 +17,7 @@ SELECT EXISTS(
     SELECT 1 FROM issue_subscriber
     WHERE issue_id = $1 AND user_type = $2 AND user_id = $3
 ) AS subscribed;
+
+-- name: RemoveIssueSubscriberReturning :execrows
+DELETE FROM issue_subscriber
+WHERE issue_id = $1 AND user_type = $2 AND user_id = $3;

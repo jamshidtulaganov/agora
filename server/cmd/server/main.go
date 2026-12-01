@@ -245,7 +245,7 @@ func main() {
 	} else {
 		slog.Info("realtime: REDIS_URL not set — using in-memory hub (single-node mode)")
 	}
-	registerListeners(bus, broadcaster)
+	registerListeners(bus, broadcaster, newIssueAudience(db.New(pool)))
 
 	analyticsClient := analytics.NewFromEnv()
 	defer analyticsClient.Close()

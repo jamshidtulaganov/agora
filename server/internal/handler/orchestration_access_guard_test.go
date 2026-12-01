@@ -84,6 +84,9 @@ func TestEditAndStartOrchestrationRejectPrivateRouteForUnrelatedMember(t *testin
 	if err := json.NewDecoder(w.Body).Decode(&publicRun); err != nil || len(publicRun.Steps) != 1 {
 		t.Fatalf("decode public draft: run=%#v err=%v", publicRun, err)
 	}
+	// The member can see the issue (co-assignee) but did not create the draft,
+	// so the request reaches the private-route guard, not the visibility 404.
+	shareIssueWithMember(t, issue.ID, memberID)
 	w = httptest.NewRecorder()
 	req = withURLParam(newRequestAs(memberID, http.MethodPatch, "/api/issues/"+issue.ID+"/orchestration", map[string]any{
 		"expected_version": publicRun.PlanVersion,
@@ -116,6 +119,7 @@ func TestEditAndStartOrchestrationRejectPrivateRouteForUnrelatedMember(t *testin
 	if w.Code != http.StatusCreated {
 		t.Fatalf("owner create private draft: %d %s", w.Code, w.Body.String())
 	}
+	shareIssueWithMember(t, privateIssue.ID, memberID)
 	w = httptest.NewRecorder()
 	req = withURLParam(newRequestAs(memberID, http.MethodPost, "/api/issues/"+privateIssue.ID+"/orchestration/start", nil), "id", privateIssue.ID)
 	testHandler.StartIssueOrchestration(w, req)

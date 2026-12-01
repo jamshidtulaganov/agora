@@ -311,6 +311,8 @@ type assistantCreateIssueArgs struct {
 	AssigneeType string `json:"assignee_type"`
 	AssigneeID   string `json:"assignee_id"`
 	DueDate      string `json:"due_date"`
+	// Extra member assignees beside the primary (user ids from list_members).
+	AdditionalAssigneeIDs []string `json:"additional_assignee_ids"`
 }
 
 func (h *Handler) assistantCreateIssue(ctx context.Context, caller assistantCaller, raw json.RawMessage) (json.RawMessage, error) {
@@ -361,6 +363,9 @@ func (h *Handler) assistantCreateIssue(ctx context.Context, caller assistantCall
 	if d := strings.TrimSpace(args.DueDate); d != "" {
 		body["due_date"] = d
 	}
+	if len(args.AdditionalAssigneeIDs) > 0 {
+		body["additional_assignee_ids"] = args.AdditionalAssigneeIDs
+	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return nil, errors.New("could not build the create request")
@@ -409,6 +414,9 @@ type assistantUpdateIssueArgs struct {
 	ProjectID     *string `json:"project_id"`
 	ParentIssueID *string `json:"parent_issue_id"`
 	DueDate       *string `json:"due_date"`
+	// Replaces the whole co-assignee set when present (nil = leave alone,
+	// [] = clear) — the same contract as the REST field.
+	AdditionalAssigneeIDs *[]string `json:"additional_assignee_ids"`
 }
 
 func (h *Handler) assistantUpdateIssue(ctx context.Context, caller assistantCaller, raw json.RawMessage) (json.RawMessage, error) {
@@ -492,8 +500,11 @@ func (h *Handler) assistantUpdateIssue(ctx context.Context, caller assistantCall
 		// An empty string is the documented "clear the date" form.
 		body["due_date"] = strings.TrimSpace(*args.DueDate)
 	}
+	if args.AdditionalAssigneeIDs != nil {
+		body["additional_assignee_ids"] = *args.AdditionalAssigneeIDs
+	}
 	if len(body) == 0 {
-		return nil, errors.New("nothing to change: pass at least one of title, description, status, priority, assignee_type+assignee_id, project_id, parent_issue_id, due_date")
+		return nil, errors.New("nothing to change: pass at least one of title, description, status, priority, assignee_type+assignee_id, additional_assignee_ids, project_id, parent_issue_id, due_date")
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {

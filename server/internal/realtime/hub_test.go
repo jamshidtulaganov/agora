@@ -414,3 +414,59 @@ func TestCheckOrigin(t *testing.T) {
 		})
 	}
 }
+
+// Every connection with a user and workspace joins its member scope at
+// connect time, so issue-scoped events can be delivered per member.
+func TestHub_MemberScopeAutoJoined(t *testing.T) {
+	hub, server := newTestHub(t)
+	defer server.Close()
+
+	conn := connectWS(t, server)
+	defer conn.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	msg := []byte(`{"type":"issue:updated","payload":{}}`)
+	hub.BroadcastToScope(ScopeMember, MemberScopeID(testWorkspaceID, testUserID), msg)
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, got, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if string(got) != string(msg) {
+		t.Fatalf("expected %s, got %s", msg, got)
+	}
+
+	// Another member's scope must not reach this connection.
+	hub.BroadcastToScope(ScopeMember, MemberScopeID(testWorkspaceID, "someone-else"), []byte(`{"type":"leak"}`))
+	conn.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+	if _, got, err := conn.ReadMessage(); err == nil {
+		t.Fatalf("received another member's frame: %s", got)
+	}
+}
+
+// The member-revoked control frame closes the member's connections instead
+// of being delivered.
+func TestHub_MemberRevokedClosesConnection(t *testing.T) {
+	hub, server := newTestHub(t)
+	defer server.Close()
+
+	conn := connectWS(t, server)
+	defer conn.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	hub.BroadcastToScope(ScopeMember, MemberScopeID(testWorkspaceID, testUserID), MemberRevokedFrame())
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for {
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			break // closed, as expected
+		}
+		if strings.Contains(string(msg), MemberRevokedType) {
+			t.Fatalf("revoke control frame was delivered to the client: %s", msg)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := totalClients(hub); n != 0 {
+		t.Fatalf("expected the revoked connection to be dropped, %d clients remain", n)
+	}
+}

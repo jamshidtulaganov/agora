@@ -706,14 +706,16 @@ func (h *Handler) loadIssueForUser(w http.ResponseWriter, r *http.Request, issue
 		}
 	}
 
-	// Visibility gate (read-only). A non-owner human member may only READ issues
-	// they own — created by them, assigned to them, to an agent they own, or to a
-	// squad they/their agent belong to or lead (see issueAccessDenied). Scoped to GET so every
-	// mutation keeps its own authorization and agents/daemons (X-Actor-Source)
-	// stay exempt. Returns 404 (not 403) so a non-owned issue's existence is not
-	// revealed. This is the choke point that closes the single-issue read
-	// sub-resources (labels, subscribers, qa-evidence, …) which all resolve here.
-	if r.Method == http.MethodGet && h.issueAccessDenied(r, issue) {
+	// Visibility gate, for reads AND writes. A non-owner human member may only
+	// touch issues they own — created by them, assigned to them (primary or
+	// additional), to an agent they own, or to a squad they/their agent belong
+	// to or lead (see issueAccessDenied). Agents/daemons (X-Actor-Source) and
+	// owners stay exempt. Returns 404 (not 403) so a non-owned issue's
+	// existence is not revealed. This is the choke point for every
+	// single-issue endpoint — detail and its sub-resources (labels,
+	// subscribers, qa-evidence, …) as well as update, archive, delete,
+	// comment — so a hidden issue can be neither read nor written by id.
+	if h.issueAccessDenied(r, issue) {
 		writeError(w, http.StatusNotFound, "issue not found")
 		return db.Issue{}, false
 	}

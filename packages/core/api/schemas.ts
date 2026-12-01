@@ -473,6 +473,9 @@ export const IssueSchema = z.object({
   // type). Optional — list/broadcast paths omit it; nullish tolerates both a
   // missing key and an explicit null.
   orchestrator_agent_id: z.string().nullish(),
+  // Extra member assignees. A malformed value degrades to "absent" (the cache
+  // keeps what it had) instead of failing the whole issue list.
+  additional_assignee_ids: z.array(z.string()).optional().catch(undefined),
   creator_type: z.string(),
   creator_id: z.string(),
   parent_issue_id: z.string().nullable(),

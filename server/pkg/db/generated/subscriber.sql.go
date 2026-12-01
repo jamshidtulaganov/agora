@@ -101,3 +101,22 @@ func (q *Queries) RemoveIssueSubscriber(ctx context.Context, arg RemoveIssueSubs
 	_, err := q.db.Exec(ctx, removeIssueSubscriber, arg.IssueID, arg.UserType, arg.UserID)
 	return err
 }
+
+const removeIssueSubscriberReturning = `-- name: RemoveIssueSubscriberReturning :execrows
+DELETE FROM issue_subscriber
+WHERE issue_id = $1 AND user_type = $2 AND user_id = $3
+`
+
+type RemoveIssueSubscriberReturningParams struct {
+	IssueID  pgtype.UUID `json:"issue_id"`
+	UserType string      `json:"user_type"`
+	UserID   pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) RemoveIssueSubscriberReturning(ctx context.Context, arg RemoveIssueSubscriberReturningParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeIssueSubscriberReturning, arg.IssueID, arg.UserType, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}

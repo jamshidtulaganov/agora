@@ -54,6 +54,16 @@ export function formatActivity(
       if (details.from_id && !details.to_id) return t(($) => $.activity.removed_assignee);
       return t(($) => $.activity.changed_assignee);
     }
+    case "assignee_added":
+    case "assignee_removed": {
+      const name =
+        details.user_id && resolveActorName
+          ? resolveActorName(details.user_type ?? "member", details.user_id)
+          : "?";
+      return entry.action === "assignee_added"
+        ? t(($) => $.activity.assignee_added, { name })
+        : t(($) => $.activity.assignee_removed, { name });
+    }
     case "start_date_changed": {
       if (!details.to) return t(($) => $.activity.start_date_removed);
       const formatted = formatDateOnly(details.to, { month: "short", day: "numeric" }, "en-US");

@@ -21,6 +21,7 @@ import (
 	"github.com/jamshidtulaganov/agora/server/internal/auth"
 	"github.com/jamshidtulaganov/agora/server/internal/events"
 	"github.com/jamshidtulaganov/agora/server/internal/realtime"
+	db "github.com/jamshidtulaganov/agora/server/pkg/db/generated"
 )
 
 var (
@@ -70,7 +71,7 @@ func TestMain(m *testing.M) {
 	go hub.Run()
 
 	bus := events.New()
-	registerListeners(bus, hub)
+	registerListeners(bus, hub, newIssueAudience(db.New(pool)))
 	router := NewRouter(pool, hub, bus, analytics.NoopClient{}, nil)
 	testServer = httptest.NewServer(router)
 

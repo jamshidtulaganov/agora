@@ -94,6 +94,10 @@ func TestArgumentValidation(t *testing.T) {
 		{"create_issue", `{"title":"test","status":"wrong"}`},
 		{"create_issue", `{"title":"test","assignee_id":"` + issueID + `"}`},
 		{"update_issue", `{"issue_id":"` + issueID + `"}`},
+		{"update_issue", `{"issue_id":"` + issueID + `","additional_assignee_ids":"` + issueID + `"}`},
+		{"update_issue", `{"issue_id":"` + issueID + `","additional_assignee_ids":["not-a-uuid"]}`},
+		{"update_issue", `{"issue_id":"` + issueID + `","additional_assignee_ids":[7]}`},
+		{"create_issue", `{"title":"t","additional_assignee_ids":[` + strings.TrimSuffix(strings.Repeat(`"`+issueID+`",`, 21), ",") + `]}`},
 		{"list_projects", `null`},
 		{"list_projects", `[]`},
 		{"list_projects", `{"include_archived":"true"}`},
@@ -122,6 +126,9 @@ func TestAPIRequests(t *testing.T) {
 		{"create_issue", `{"title":"Task","assignee_type":"member","assignee_id":"` + issueID + `"}`, "POST", "/api/issues", `{"title":"Task","status":"backlog","assignee_type":"member","assignee_id":"` + issueID + `"}`},
 		{"create_issue", `{"title":"Task","status":"todo"}`, "POST", "/api/issues", `{"title":"Task","status":"todo"}`},
 		{"update_issue", `{"issue_id":"` + issueID + `","status":"done"}`, "PUT", "/api/issues/" + issueID, `{"status":"done"}`},
+		{"update_issue", `{"issue_id":"` + issueID + `","additional_assignee_ids":["` + issueID + `"]}`, "PUT", "/api/issues/" + issueID, `{"additional_assignee_ids":["` + issueID + `"]}`},
+		{"update_issue", `{"issue_id":"` + issueID + `","additional_assignee_ids":[]}`, "PUT", "/api/issues/" + issueID, `{"additional_assignee_ids":[]}`},
+		{"create_issue", `{"title":"Pair","assignee_type":"member","assignee_id":"` + issueID + `","additional_assignee_ids":["` + workspaceID + `"]}`, "POST", "/api/issues", `{"title":"Pair","status":"backlog","assignee_type":"member","assignee_id":"` + issueID + `","additional_assignee_ids":["` + workspaceID + `"]}`},
 		{"comment_issue", `{"issue_id":"` + issueID + `","content":"Verified"}`, "POST", "/api/issues/" + issueID + "/comments", `{"content":"Verified"}`},
 	}
 	for _, tc := range cases {

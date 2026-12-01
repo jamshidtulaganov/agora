@@ -312,6 +312,8 @@
     "assigned_to": "назначил(а) {{name}}",
     "removed_assignee": "убрал(а) исполнителя",
     "changed_assignee": "изменил(а) исполнителя",
+    "assignee_added": "добавил(а) исполнителя {{name}}",
+    "assignee_removed": "убрал(а) исполнителя {{name}}",
     "status_changed": "изменил(а) статус с {{from}} на {{to}}",
     "priority_changed": "изменил(а) приоритет с {{from}} на {{to}}",
     "start_date_set": "установил(а) дату начала на {{date}}",

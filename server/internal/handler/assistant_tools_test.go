@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -1261,5 +1262,62 @@ func TestAssistantRunCreatesAnIssueEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(toolResult, "/assistant-e2e-ws/issues/E2E-1") {
 		t.Fatalf("tool result has no link: %s", toolResult)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// co-assignees (additional_assignee_ids)
+// ---------------------------------------------------------------------------
+
+func TestAssistantIssueCoAssignees(t *testing.T) {
+	user := newAssistantTestUser(t, "assistant-coassign@agora.dev")
+	mate := newAssistantTestUser(t, "assistant-coassign-mate@agora.dev")
+	other := newAssistantTestUser(t, "assistant-coassign-other@agora.dev")
+	ws := newAssistantTestWorkspace(t, "assistant-coassign-ws", "COA")
+	addAssistantTestMember(t, ws, user, "owner")
+	addAssistantTestMember(t, ws, mate, "member")
+	addAssistantTestMember(t, ws, other, "member")
+
+	coAssignees := func() []string {
+		t.Helper()
+		result, err := executeAssistantTool(t, user, assistant.ToolGetIssue, `{"workspace_id":"`+ws+`","ref":"COA-1"}`)
+		if err != nil {
+			t.Fatalf("get_issue: %v", err)
+		}
+		raw, _ := result["additional_assignee_ids"].([]any)
+		out := make([]string, 0, len(raw))
+		for _, v := range raw {
+			s, _ := v.(string)
+			out = append(out, s)
+		}
+		sort.Strings(out)
+		return out
+	}
+
+	if _, err := executeAssistantTool(t, user, assistant.ToolCreateIssue,
+		`{"workspace_id":"`+ws+`","title":"Pair on onboarding","assignee_type":"member","assignee_id":"`+user+`",`+
+			`"additional_assignee_ids":["`+mate+`"]}`); err != nil {
+		t.Fatalf("create_issue: %v", err)
+	}
+	if got := coAssignees(); len(got) != 1 || got[0] != mate {
+		t.Fatalf("after create: co-assignees = %v, want [%s]", got, mate)
+	}
+
+	if _, err := executeAssistantTool(t, user, assistant.ToolUpdateIssue,
+		`{"workspace_id":"`+ws+`","ref":"COA-1","additional_assignee_ids":["`+mate+`","`+other+`"]}`); err != nil {
+		t.Fatalf("update_issue replace: %v", err)
+	}
+	want := []string{mate, other}
+	sort.Strings(want)
+	if got := coAssignees(); len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("after replace: co-assignees = %v, want %v", got, want)
+	}
+
+	if _, err := executeAssistantTool(t, user, assistant.ToolUpdateIssue,
+		`{"workspace_id":"`+ws+`","ref":"COA-1","additional_assignee_ids":[]}`); err != nil {
+		t.Fatalf("update_issue clear: %v", err)
+	}
+	if got := coAssignees(); len(got) != 0 {
+		t.Fatalf("after clear: co-assignees = %v, want none", got)
 	}
 }

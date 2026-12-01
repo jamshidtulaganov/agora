@@ -9,6 +9,7 @@ import { AppLink } from "../../navigation";
 import type { Issue } from "@agora/core/types";
 import { formatDateOnly } from "@agora/core/issues/date";
 import { ActorAvatar } from "../../common/actor-avatar";
+import { AssigneeAvatars } from "./assignee-avatars";
 import { useIssueSelectionStore } from "@agora/core/issues/stores/selection-store";
 import { useWorkspacePaths } from "@agora/core/paths";
 import { useWorkspaceId } from "@agora/core/hooks";
@@ -143,14 +144,22 @@ function ListRowContent({
               {formatDate(issue.due_date!)}
             </span>
           )}
-          {showAssignee && (
-            <ActorAvatar
-              actorType={issue.assignee_type!}
-              actorId={issue.assignee_id!}
-              size={20}
-              enableHoverCard
-            />
-          )}
+          {showAssignee &&
+            ((issue.additional_assignee_ids?.length ?? 0) > 0 ? (
+              <AssigneeAvatars
+                assigneeType={issue.assignee_type}
+                assigneeId={issue.assignee_id}
+                additionalAssigneeIds={issue.additional_assignee_ids}
+                size={20}
+              />
+            ) : (
+              <ActorAvatar
+                actorType={issue.assignee_type!}
+                actorId={issue.assignee_id!}
+                size={20}
+                enableHoverCard
+              />
+            ))}
         </AppLink>
       </div>
     </IssueActionsContextMenu>

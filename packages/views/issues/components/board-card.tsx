@@ -11,6 +11,7 @@ import { formatDateOnly, isPastDateOnly } from "@agora/core/issues/date";
 import { CalendarClock, CalendarDays } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { ActorAvatar } from "../../common/actor-avatar";
+import { AssigneeAvatars } from "./assignee-avatars";
 import { useUpdateIssue } from "@agora/core/issues/mutations";
 import { useWorkspacePaths } from "@agora/core/paths";
 import { useWorkspaceId } from "@agora/core/hooks";
@@ -151,13 +152,22 @@ export const BoardCardContent = memo(function BoardCardContent({
 
   const assigneeInner = hasAssignee ? (
     <span className="flex min-w-0 max-w-full items-center gap-1.5">
-      <ActorAvatar
-        actorType={issue.assignee_type!}
-        actorId={issue.assignee_id!}
-        size={20}
-        enableHoverCard
-        className="shrink-0"
-      />
+      {(issue.additional_assignee_ids?.length ?? 0) > 0 ? (
+        <AssigneeAvatars
+          assigneeType={issue.assignee_type}
+          assigneeId={issue.assignee_id}
+          additionalAssigneeIds={issue.additional_assignee_ids}
+          size={20}
+        />
+      ) : (
+        <ActorAvatar
+          actorType={issue.assignee_type!}
+          actorId={issue.assignee_id!}
+          size={20}
+          enableHoverCard
+          className="shrink-0"
+        />
+      )}
       {assigneeName && (
         <span className="min-w-0 truncate text-xs text-foreground">{assigneeName}</span>
       )}
@@ -172,6 +182,7 @@ export const BoardCardContent = memo(function BoardCardContent({
         <AssigneePicker
           assigneeType={issue.assignee_type}
           assigneeId={issue.assignee_id}
+          additionalAssigneeIds={issue.additional_assignee_ids}
           onUpdate={handleUpdate}
           trigger={assigneeInner}
         />
