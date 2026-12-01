@@ -1459,10 +1459,19 @@ func (h *Handler) assistantInboxSummary(ctx context.Context, caller assistantCal
 	var all []dated
 	coverage := newAssistantScopeBuilder()
 	for _, ws := range workspaces {
+		// Same visibility filter as the Inbox page: a non-owner does not get
+		// items about issues they can no longer see.
+		restrict := caller.UUID
+		if m, merr := h.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
+			UserID: caller.UUID, WorkspaceID: ws.ID,
+		}); merr == nil && m.Role == "owner" {
+			restrict = pgtype.UUID{}
+		}
 		items, ierr := h.Queries.ListInboxItems(ctx, db.ListInboxItemsParams{
-			WorkspaceID:   ws.ID,
-			RecipientType: "member",
-			RecipientID:   caller.UUID,
+			WorkspaceID:    ws.ID,
+			RecipientType:  "member",
+			RecipientID:    caller.UUID,
+			RestrictToUser: restrict,
 		})
 		if ierr != nil {
 			slog.Warn("assistant: list inbox failed", "workspace_id", uuidToString(ws.ID), "error", ierr)

@@ -4,6 +4,12 @@ SELECT i.*,
 FROM inbox_item i
 LEFT JOIN issue iss ON iss.id = i.issue_id
 WHERE i.workspace_id = $1 AND i.recipient_type = $2 AND i.recipient_id = $3 AND i.archived = false
+  -- Non-owner members only see items about issues they can still see; an
+  -- item from before they lost access (taken off the issue) is hidden. NULL
+  -- disables the filter (owners, agents).
+  AND (sqlc.narg('restrict_to_user')::uuid IS NULL
+       OR i.issue_id IS NULL
+       OR issue_visible_to_user(i.issue_id, i.workspace_id, sqlc.narg('restrict_to_user')::uuid))
 ORDER BY i.created_at DESC;
 
 -- name: GetInboxItem :one
@@ -42,8 +48,13 @@ WHERE workspace_id = $1 AND issue_id = $2 AND type = $3 AND archived = false
 RETURNING recipient_type, recipient_id;
 
 -- name: CountUnreadInbox :one
+-- Same visibility filter as ListInboxItems, so the badge never counts items
+-- the list hides.
 SELECT count(*) FROM inbox_item
-WHERE workspace_id = $1 AND recipient_type = $2 AND recipient_id = $3 AND read = false AND archived = false;
+WHERE workspace_id = $1 AND recipient_type = $2 AND recipient_id = $3 AND read = false AND archived = false
+  AND (sqlc.narg('restrict_to_user')::uuid IS NULL
+       OR issue_id IS NULL
+       OR issue_visible_to_user(issue_id, workspace_id, sqlc.narg('restrict_to_user')::uuid));
 
 -- name: MarkAllInboxRead :execrows
 UPDATE inbox_item SET read = true

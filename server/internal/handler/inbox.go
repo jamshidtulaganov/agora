@@ -100,6 +100,8 @@ func (h *Handler) ListInbox(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID:   wsUUID,
 		RecipientType: "member",
 		RecipientID:   parseUUID(userID),
+		// Items about issues the member can no longer see are hidden.
+		RestrictToUser: h.issueVisibilityRestriction(r),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list inbox")
@@ -183,9 +185,10 @@ func (h *Handler) CountUnreadInbox(w http.ResponseWriter, r *http.Request) {
 	}
 
 	count, err := h.Queries.CountUnreadInbox(r.Context(), db.CountUnreadInboxParams{
-		WorkspaceID:   wsUUID,
-		RecipientType: "member",
-		RecipientID:   parseUUID(userID),
+		WorkspaceID:    wsUUID,
+		RecipientType:  "member",
+		RecipientID:    parseUUID(userID),
+		RestrictToUser: h.issueVisibilityRestriction(r),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to count unread inbox")

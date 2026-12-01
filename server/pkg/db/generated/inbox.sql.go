@@ -160,16 +160,27 @@ func (q *Queries) ArchiveInboxItem(ctx context.Context, id pgtype.UUID) (InboxIt
 const countUnreadInbox = `-- name: CountUnreadInbox :one
 SELECT count(*) FROM inbox_item
 WHERE workspace_id = $1 AND recipient_type = $2 AND recipient_id = $3 AND read = false AND archived = false
+  AND ($4::uuid IS NULL
+       OR issue_id IS NULL
+       OR issue_visible_to_user(issue_id, workspace_id, $4::uuid))
 `
 
 type CountUnreadInboxParams struct {
-	WorkspaceID   pgtype.UUID `json:"workspace_id"`
-	RecipientType string      `json:"recipient_type"`
-	RecipientID   pgtype.UUID `json:"recipient_id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	RecipientType  string      `json:"recipient_type"`
+	RecipientID    pgtype.UUID `json:"recipient_id"`
+	RestrictToUser pgtype.UUID `json:"restrict_to_user"`
 }
 
+// Same visibility filter as ListInboxItems, so the badge never counts items
+// the list hides.
 func (q *Queries) CountUnreadInbox(ctx context.Context, arg CountUnreadInboxParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countUnreadInbox, arg.WorkspaceID, arg.RecipientType, arg.RecipientID)
+	row := q.db.QueryRow(ctx, countUnreadInbox,
+		arg.WorkspaceID,
+		arg.RecipientType,
+		arg.RecipientID,
+		arg.RestrictToUser,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -300,13 +311,20 @@ SELECT i.id, i.workspace_id, i.recipient_type, i.recipient_id, i.type, i.severit
 FROM inbox_item i
 LEFT JOIN issue iss ON iss.id = i.issue_id
 WHERE i.workspace_id = $1 AND i.recipient_type = $2 AND i.recipient_id = $3 AND i.archived = false
+  -- Non-owner members only see items about issues they can still see; an
+  -- item from before they lost access (taken off the issue) is hidden. NULL
+  -- disables the filter (owners, agents).
+  AND ($4::uuid IS NULL
+       OR i.issue_id IS NULL
+       OR issue_visible_to_user(i.issue_id, i.workspace_id, $4::uuid))
 ORDER BY i.created_at DESC
 `
 
 type ListInboxItemsParams struct {
-	WorkspaceID   pgtype.UUID `json:"workspace_id"`
-	RecipientType string      `json:"recipient_type"`
-	RecipientID   pgtype.UUID `json:"recipient_id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	RecipientType  string      `json:"recipient_type"`
+	RecipientID    pgtype.UUID `json:"recipient_id"`
+	RestrictToUser pgtype.UUID `json:"restrict_to_user"`
 }
 
 type ListInboxItemsRow struct {
@@ -329,7 +347,12 @@ type ListInboxItemsRow struct {
 }
 
 func (q *Queries) ListInboxItems(ctx context.Context, arg ListInboxItemsParams) ([]ListInboxItemsRow, error) {
-	rows, err := q.db.Query(ctx, listInboxItems, arg.WorkspaceID, arg.RecipientType, arg.RecipientID)
+	rows, err := q.db.Query(ctx, listInboxItems,
+		arg.WorkspaceID,
+		arg.RecipientType,
+		arg.RecipientID,
+		arg.RestrictToUser,
+	)
 	if err != nil {
 		return nil, err
 	}

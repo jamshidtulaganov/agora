@@ -128,6 +128,21 @@ agora issue metadata delete <issue-id> --key <stale-key>
 `--value` is JSON-parsed by default (bool/number are sniffed); pass `--type
 string|number|bool` to force a type.
 
+## Sharing an issue with more people
+
+An issue has one primary assignee (a member, agent or squad — the one that
+runs) and can also have **additional assignees**: other members who share the
+work. They are people only, and they never start an agent.
+
+```bash
+agora issue create --title "..." --assignee <agent> --add-assignee <member>
+agora issue update <issue-id> --add-assignee <member> --remove-assignee <member>
+```
+
+`--add-assignee` / `--remove-assignee` take a member name or UUID and repeat.
+The server replaces the whole additional-assignee set with what it is sent; the
+CLI reads the current set first and changes only the members you name.
+
 ## Status changes have server side effects
 
 A status change is not cosmetic — the server enqueues or skips agent work based
