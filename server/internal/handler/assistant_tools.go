@@ -77,7 +77,9 @@ type assistantCaller struct {
 // rather than a ctx value so the compiler, not a code review, is what stops a
 // future caller from dropping it.
 func (h *Handler) Execute(ctx context.Context, userID, sessionID, name string, args json.RawMessage) (json.RawMessage, error) {
-	if err := assistant.CheckRunTool(ctx, name); err != nil { return nil, err }
+	if err := assistant.CheckRunTool(ctx, name); err != nil {
+		return nil, err
+	}
 	userUUID, err := util.ParseUUID(userID)
 	if err != nil {
 		return nil, errors.New("could not identify the requesting user")
@@ -932,13 +934,16 @@ type assistantIssueRefArgs struct {
 // issue rather than list it.
 type assistantIssueDetail struct {
 	assistantIssueResult
-	Description   string `json:"description,omitempty"`
-	AssigneeType  string `json:"assignee_type,omitempty"`
-	AssigneeID    string `json:"assignee_id,omitempty"`
-	ProjectID     string `json:"project_id,omitempty"`
-	ParentIssueID string `json:"parent_issue_id,omitempty"`
-	DueDate       string `json:"due_date,omitempty"`
-	Archived      bool   `json:"archived,omitempty"`
+	Description  string `json:"description,omitempty"`
+	AssigneeType string `json:"assignee_type,omitempty"`
+	AssigneeID   string `json:"assignee_id,omitempty"`
+	// AdditionalAssigneeIDs are the members sharing the issue with the
+	// primary assignee — what update_issue's additional_assignee_ids replaces.
+	AdditionalAssigneeIDs []string `json:"additional_assignee_ids,omitempty"`
+	ProjectID             string   `json:"project_id,omitempty"`
+	ParentIssueID         string   `json:"parent_issue_id,omitempty"`
+	DueDate               string   `json:"due_date,omitempty"`
+	Archived              bool     `json:"archived,omitempty"`
 	// Labels and SprintID are what remove_issue_label and move_issue_to_sprint
 	// need to know before they act: "take the bug label off" is unanswerable
 	// from a list row, and re-reading the issue is the cheap way to get it.
@@ -985,6 +990,9 @@ func (h *Handler) assistantGetIssue(ctx context.Context, caller assistantCaller,
 	if issue.AssigneeID.Valid {
 		detail.AssigneeID = uuidToString(issue.AssigneeID)
 	}
+	coAssignees := IssueResponse{ID: uuidToString(issue.ID), AssigneeType: textToPtr(issue.AssigneeType), AssigneeID: uuidToPtr(issue.AssigneeID)}
+	attachAdditionalAssignees(&coAssignees, h.additionalAssigneesByIssue(ctx, []pgtype.UUID{issue.ID}))
+	detail.AdditionalAssigneeIDs = *coAssignees.AdditionalAssigneeIDs
 	if issue.ProjectID.Valid {
 		detail.ProjectID = uuidToString(issue.ProjectID)
 	}

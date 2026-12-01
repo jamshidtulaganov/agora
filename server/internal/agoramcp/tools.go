@@ -19,6 +19,8 @@ type field struct {
 	Enum        []string `json:"enum,omitempty"`
 	Minimum     *int     `json:"minimum,omitempty"`
 	Maximum     *int     `json:"maximum,omitempty"`
+	Items       *field   `json:"items,omitempty"`
+	MaxItems    *int     `json:"maxItems,omitempty"`
 	UUID        bool     `json:"-"`
 }
 
@@ -56,6 +58,10 @@ func text(description string) field { return field{Type: "string", Description: 
 func uuid(description string) field { f := text(description + " (UUID)"); f.UUID = true; return f }
 func enum(values ...string) field   { return field{Type: "string", Enum: values} }
 func integer(min, max int) field    { return field{Type: "integer", Minimum: &min, Maximum: &max} }
+func uuidList(description string, max int) field {
+	item := uuid("Item")
+	return field{Type: "array", Description: description, Items: &item, MaxItems: &max}
+}
 
 func tools(writes bool) []tool {
 	status := enum("backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled")
@@ -92,11 +98,15 @@ func tools(writes bool) []tool {
 			return map[string]field{
 				"title": text("Issue title"), "description": text("Markdown description, evidence, and acceptance criteria"), "status": status, "priority": priority,
 				"project_id": uuid("Project ID"), "parent_issue_id": uuid("Parent issue ID"), "assignee_type": enum("member", "agent"), "assignee_id": uuid("Assignee ID"),
+				"additional_assignee_ids": uuidList("Extra workspace members (user IDs from list_members) who share the task with the primary assignee. Members only; the primary assignee is dropped from this list", 20),
 			}
 		}
 		add("create_issue", "Create a task only when the user requests it. Defaults to backlog when status is omitted. Assigning or changing status can trigger automations and notifications. Never automatically retry a failed write.", issueFields(), []string{"title"}, true)
 		update := issueFields()
 		update["issue_id"] = uuid("Issue ID")
+		coAssignees := update["additional_assignee_ids"]
+		coAssignees.Description += ". On update this REPLACES the whole set: read the current additional_assignee_ids with get_issue first, pass [] to clear, omit to keep it unchanged."
+		update["additional_assignee_ids"] = coAssignees
 		add("update_issue", "Update only supplied fields of a task. Requires an explicit user request; status/assignment changes may trigger execution, automations, and notifications. Never automatically retry a failed write.", update, []string{"issue_id"}, true)
 		add("comment_issue", "Post a comment only when requested. Comments can notify members or trigger workspace automation. Never automatically retry a failed write.", map[string]field{"issue_id": uuid("Issue ID"), "content": text("Markdown comment content")}, []string{"issue_id", "content"}, true)
 	}
@@ -297,6 +307,25 @@ func validateArguments(schema inputSchema, raw json.RawMessage) (map[string]any,
 				}
 				if !found {
 					return nil, fmt.Errorf("invalid %s; allowed values: %s", key, strings.Join(f.Enum, ", "))
+				}
+			}
+		case "array":
+			items, ok := value.([]any)
+			if !ok {
+				return nil, fmt.Errorf("%s must be an array", key)
+			}
+			if f.MaxItems != nil && len(items) > *f.MaxItems {
+				return nil, fmt.Errorf("%s allows at most %d items", key, *f.MaxItems)
+			}
+			for _, item := range items {
+				v, ok := item.(string)
+				if !ok {
+					return nil, fmt.Errorf("%s items must be strings", key)
+				}
+				if f.Items != nil && f.Items.UUID {
+					if _, err := util.ParseUUID(v); err != nil {
+						return nil, fmt.Errorf("%s items must be UUIDs", key)
+					}
 				}
 			}
 		case "boolean":
