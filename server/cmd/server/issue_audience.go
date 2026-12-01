@@ -33,6 +33,12 @@ type issueAudience struct {
 
 	mu    sync.Mutex
 	cache map[string]audienceEntry // key: workspaceID + "/" + issueID
+	// gen is bumped per workspace by forget. A resolve only stores its result
+	// if the generation it started under is still current, so a lookup that
+	// raced a visibility change cannot write a stale audience back.
+	gen map[string]uint64
+	// taskIssue maps an agent task to its issue (immutable once created).
+	taskIssue map[string]string
 }
 
 type audienceEntry struct {
@@ -45,17 +51,38 @@ type audienceEntry struct {
 
 func newIssueAudience(queries *db.Queries) *issueAudience {
 	return &issueAudience{
-		queries: queries,
-		ttl:     5 * time.Second,
-		now:     time.Now,
-		cache:   map[string]audienceEntry{},
+		queries:   queries,
+		ttl:       5 * time.Second,
+		now:       time.Now,
+		cache:     map[string]audienceEntry{},
+		gen:       map[string]uint64{},
+		taskIssue: map[string]string{},
 	}
 }
 
-// forget drops cached audiences for a workspace (membership or roles changed).
+// invalidatesAudiences reports whether an event can change who may see some
+// issue in the workspace, so every cached audience there must be dropped.
+// Visibility is inherited from ancestors and depends on agent owners and
+// squad membership, so one issue's update can change another issue's
+// audience.
+func invalidatesAudiences(eventType string) bool {
+	switch {
+	case eventType == protocol.EventIssueCreated,
+		eventType == protocol.EventIssueUpdated,
+		eventType == protocol.EventIssueDeleted,
+		strings.HasPrefix(eventType, "member:"),
+		strings.HasPrefix(eventType, "agent:"),
+		strings.HasPrefix(eventType, "squad:"):
+		return true
+	}
+	return false
+}
+
+// forget drops cached audiences for a workspace.
 func (a *issueAudience) forget(workspaceID string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.gen[workspaceID]++
 	prefix := workspaceID + "/"
 	for k := range a.cache {
 		if strings.HasPrefix(k, prefix) {
@@ -69,14 +96,13 @@ func (a *issueAudience) forget(workspaceID string) {
 // the members already confirmed are returned.
 func (a *issueAudience) resolve(ctx context.Context, workspaceID, issueID string, fresh bool) audienceEntry {
 	key := workspaceID + "/" + issueID
+	a.mu.Lock()
+	startGen := a.gen[workspaceID]
+	e, ok := a.cache[key]
+	a.mu.Unlock()
 	now := a.now()
-	if !fresh {
-		a.mu.Lock()
-		e, ok := a.cache[key]
-		a.mu.Unlock()
-		if ok && now.Before(e.expires) {
-			return e
-		}
+	if !fresh && ok && now.Before(e.expires) {
+		return e
 	}
 
 	entry := audienceEntry{expires: now.Add(a.ttl)}
@@ -115,14 +141,72 @@ func (a *issueAudience) resolve(ctx context.Context, workspaceID, issueID string
 	}
 
 	a.mu.Lock()
-	a.cache[key] = entry
+	if a.gen[workspaceID] == startGen {
+		a.cache[key] = entry
+	}
 	a.mu.Unlock()
 	return entry
+}
+
+// ownersOnly is the fail-closed audience: workspace owners, who see every
+// issue anyway. Used when an event's issue cannot be determined.
+func (a *issueAudience) ownersOnly(ctx context.Context, workspaceID string) audienceEntry {
+	entry := audienceEntry{}
+	wsUUID, err := util.ParseUUID(workspaceID)
+	if err != nil {
+		return entry
+	}
+	members, err := a.queries.ListMembers(ctx, wsUUID)
+	if err != nil {
+		slog.Warn("realtime: owner lookup failed", "workspace_id", workspaceID, "error", err)
+		return entry
+	}
+	for _, m := range members {
+		if m.Role == "owner" {
+			entry.members = append(entry.members, util.UUIDToString(m.UserID))
+		}
+	}
+	return entry
+}
+
+// issueForTask returns the issue an agent task works on. hasIssue=false means
+// the task is not about an issue (chat, run-only autopilot) and the event is
+// not issue-scoped. err means the lookup failed and the caller must fail
+// closed.
+func (a *issueAudience) issueForTask(ctx context.Context, taskID string) (issueID string, hasIssue bool, err error) {
+	a.mu.Lock()
+	cached, ok := a.taskIssue[taskID]
+	a.mu.Unlock()
+	if ok {
+		return cached, cached != "", nil
+	}
+	taskUUID, err := util.ParseUUID(taskID)
+	if err != nil {
+		return "", false, err
+	}
+	task, err := a.queries.GetAgentTask(ctx, taskUUID)
+	if err != nil {
+		return "", false, err
+	}
+	if task.IssueID.Valid {
+		issueID = util.UUIDToString(task.IssueID)
+	}
+	a.mu.Lock()
+	if len(a.taskIssue) > 10000 {
+		a.taskIssue = map[string]string{} // bounded; entries are cheap to refetch
+	}
+	a.taskIssue[taskID] = issueID
+	a.mu.Unlock()
+	return issueID, issueID != "", nil
 }
 
 // issueEventRouting is what the fanout needs to know about one event.
 type issueEventRouting struct {
 	issueID string
+	// taskID is set when the payload names an agent task but no issue; the
+	// fanout resolves the task's issue (task:message / task:progress frames
+	// carry agent output about the issue).
+	taskID string
 	// lostAccess are members the event may have just removed from the issue
 	// (co-assignees removed, previous member assignee). Those who can no
 	// longer see it get an issue:deleted frame so their client drops it.
@@ -151,6 +235,9 @@ func routeOf(eventType string, frame []byte) (issueEventRouting, bool) {
 	}
 	id := issueIDFromPayload(msg.Payload)
 	if id == "" {
+		if taskID := taskIDFromPayload(msg.Payload); taskID != "" {
+			return issueEventRouting{taskID: taskID}, true
+		}
 		return issueEventRouting{}, false
 	}
 	r := issueEventRouting{issueID: id}
@@ -199,6 +286,27 @@ func issueIDFromPayload(p map[string]json.RawMessage) string {
 		}
 		if json.Unmarshal(raw, &obj) == nil && valid(obj.IssueID) != "" {
 			return obj.IssueID
+		}
+	}
+	return ""
+}
+
+// taskIDFromPayload finds an agent task id: {task_id} or {task: {id}}.
+func taskIDFromPayload(p map[string]json.RawMessage) string {
+	var s string
+	if raw, ok := p["task_id"]; ok && json.Unmarshal(raw, &s) == nil {
+		if _, err := util.ParseUUID(s); err == nil {
+			return s
+		}
+	}
+	if raw, ok := p["task"]; ok {
+		var obj struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &obj) == nil {
+			if _, err := util.ParseUUID(obj.ID); err == nil {
+				return obj.ID
+			}
 		}
 	}
 	return ""

@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/jamshidtulaganov/agora/server/internal/events"
 	"github.com/jamshidtulaganov/agora/server/internal/handler"
 	"github.com/jamshidtulaganov/agora/server/internal/realtime"
+	"github.com/jamshidtulaganov/agora/server/internal/util"
 	db "github.com/jamshidtulaganov/agora/server/pkg/db/generated"
 	"github.com/jamshidtulaganov/agora/server/pkg/protocol"
 )
@@ -149,5 +152,90 @@ func TestFanout_IssueEventsRespectVisibility(t *testing.T) {
 	publish(fb, events.Event{Type: protocol.EventTaskMessage, WorkspaceID: testWorkspaceID, Payload: map[string]any{"hello": "world"}})
 	if len(fb.workspaceCalls) != 1 {
 		t.Fatalf("non-issue event: expected workspace broadcast, got %d", len(fb.workspaceCalls))
+	}
+}
+
+func TestRouteOf_TaskOnlyPayload(t *testing.T) {
+	taskID := "44444444-4444-4444-8444-444444444444"
+	r, ok := routeOf(protocol.EventTaskMessage, frameOf(t, protocol.EventTaskMessage, map[string]any{"task_id": taskID, "content": "agent output"}))
+	if !ok || r.issueID != "" || r.taskID != taskID {
+		t.Fatalf("routeOf = %+v (ok=%v), want task-only route", r, ok)
+	}
+}
+
+// task:* frames often carry only a task id. They must follow the task's issue
+// visibility, and fail closed (owners only) when the task cannot be resolved.
+func TestFanout_TaskEventsFollowIssueVisibility(t *testing.T) {
+	queries := db.New(testPool)
+	insider := addTestMember(t, "audience-task-insider@agora.dev")
+	outsider := addTestMember(t, "audience-task-outsider@agora.dev")
+	issueID := createTestIssue(t, testWorkspaceID, insider)
+	t.Cleanup(func() { cleanupTestIssue(t, issueID) })
+
+	agentID := util.UUIDToString(pickFixtureAgent(t))
+	var runtimeID, taskID string
+	if err := testPool.QueryRow(context.Background(), `SELECT runtime_id::text FROM agent WHERE id = $1`, agentID).Scan(&runtimeID); err != nil {
+		t.Fatalf("agent runtime: %v", err)
+	}
+	if err := testPool.QueryRow(context.Background(), `
+		INSERT INTO agent_task_queue (agent_id, runtime_id, issue_id, status, priority)
+		VALUES ($1, $2, $3, 'running', 0) RETURNING id::text`, agentID, runtimeID, issueID).Scan(&taskID); err != nil {
+		t.Fatalf("insert task: %v", err)
+	}
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM agent_task_queue WHERE id = $1`, taskID)
+	})
+
+	send := func(task string, viaHint bool) *fakeBroadcaster {
+		fb := &fakeBroadcaster{}
+		bus := events.New()
+		registerListeners(bus, fb, newIssueAudience(queries))
+		e := events.Event{Type: protocol.EventTaskMessage, WorkspaceID: testWorkspaceID, Payload: map[string]any{"task_id": task, "content": "agent output"}}
+		if viaHint {
+			e.TaskID = task
+			e.Payload = map[string]any{"content": "agent output"}
+		}
+		bus.Publish(e)
+		return fb
+	}
+
+	for _, viaHint := range []bool{false, true} {
+		fb := send(taskID, viaHint)
+		got := memberScopeCalls(fb)
+		if len(fb.workspaceCalls) != 0 || len(got[insider]) != 1 || len(got[testUserID]) != 1 || len(got[outsider]) != 0 {
+			t.Fatalf("viaHint=%v: task event routing wrong: workspace=%d members=%v", viaHint, len(fb.workspaceCalls), got)
+		}
+	}
+
+	// Unknown task: owners only, never the workspace.
+	fb := send("55555555-5555-4555-8555-555555555555", false)
+	got := memberScopeCalls(fb)
+	if len(fb.workspaceCalls) != 0 || len(got[insider]) != 0 || len(got[outsider]) != 0 || len(got[testUserID]) != 1 {
+		t.Fatalf("unresolvable task: expected owners only, got workspace=%d members=%v", len(fb.workspaceCalls), got)
+	}
+}
+
+// A lookup that started before a visibility change must not write its stale
+// result back into the cache.
+func TestIssueAudience_ForgetBeatsInFlightResolve(t *testing.T) {
+	a := newIssueAudience(db.New(testPool))
+	issueID := createTestIssue(t, testWorkspaceID, testUserID)
+	t.Cleanup(func() { cleanupTestIssue(t, issueID) })
+
+	// Simulate: resolve starts under gen 0, forget happens, then resolve stores.
+	a.mu.Lock()
+	a.gen[testWorkspaceID] = 0
+	a.mu.Unlock()
+	realNow := a.now
+	a.now = func() time.Time {
+		a.forget(testWorkspaceID) // bump gen while the resolve is in flight
+		return realNow()
+	}
+	a.resolve(context.Background(), testWorkspaceID, issueID, true)
+	a.mu.Lock()
+	_, cached := a.cache[testWorkspaceID+"/"+issueID]
+	a.mu.Unlock()
+	if cached {
+		t.Fatal("stale audience was cached after a concurrent forget")
 	}
 }

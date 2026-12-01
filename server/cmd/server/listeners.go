@@ -242,10 +242,14 @@ func registerListeners(bus *events.Bus, b realtime.Broadcaster, audience *issueA
 		if e.WorkspaceID != "" {
 			realtime.M.RecordEvent(e.Type)
 			if audience != nil {
-				if strings.HasPrefix(e.Type, "member:") {
+				if invalidatesAudiences(e.Type) {
 					audience.forget(e.WorkspaceID)
 				}
-				if route, ok := routeOf(e.Type, data); ok {
+				route, ok := routeOf(e.Type, data)
+				if !ok && e.TaskID != "" && !strings.HasPrefix(e.Type, "chat:") {
+					route, ok = issueEventRouting{taskID: e.TaskID}, true
+				}
+				if ok {
 					fanoutIssueEvent(b, audience, e, route, data)
 					return
 				}
@@ -265,8 +269,25 @@ func registerListeners(bus *events.Bus, b realtime.Broadcaster, audience *issueA
 // just took off the issue get an issue:deleted frame instead, so their client
 // evicts an issue it may no longer show.
 func fanoutIssueEvent(b realtime.Broadcaster, audience *issueAudience, e events.Event, route issueEventRouting, data []byte) {
+	ctx := context.Background()
+	if route.issueID == "" && route.taskID != "" {
+		issueID, hasIssue, err := audience.issueForTask(ctx, route.taskID)
+		switch {
+		case err != nil:
+			// Cannot tell which issue the task is about: owners only.
+			for _, uid := range audience.ownersOnly(ctx, e.WorkspaceID).members {
+				b.BroadcastToScope(realtime.ScopeMember, realtime.MemberScopeID(e.WorkspaceID, uid), data)
+			}
+			return
+		case !hasIssue:
+			// Not about an issue (chat, run-only autopilot): workspace-level.
+			b.BroadcastToWorkspace(e.WorkspaceID, data)
+			return
+		}
+		route.issueID = issueID
+	}
 	fresh := e.Type == protocol.EventIssueCreated || e.Type == protocol.EventIssueUpdated
-	who := audience.resolve(context.Background(), e.WorkspaceID, route.issueID, fresh)
+	who := audience.resolve(ctx, e.WorkspaceID, route.issueID, fresh)
 	if who.all {
 		b.BroadcastToWorkspace(e.WorkspaceID, data)
 		return
