@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	db "github.com/jamshidtulaganov/agora/server/pkg/db/generated"
@@ -100,14 +102,15 @@ func (h *Handler) parseAdditionalAssignees(
 }
 
 // syncAdditionalAssignees makes the issue's co-assignee set equal `desired`
-// and returns the user ids that were added and removed (in that order), plus
-// the resulting list in stable order.
-func (h *Handler) syncAdditionalAssignees(
+// using q (the caller's transaction) and returns the user ids that were added
+// and removed, plus the resulting list in stable order.
+func syncAdditionalAssignees(
 	ctx context.Context,
+	q *db.Queries,
 	issue db.Issue,
 	desired []pgtype.UUID,
 ) (added, removed, final []string, err error) {
-	rows, err := h.Queries.ListIssueAssigneesForIssues(ctx, []pgtype.UUID{issue.ID})
+	rows, err := q.ListIssueAssigneesForIssues(ctx, []pgtype.UUID{issue.ID})
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -124,7 +127,7 @@ func (h *Handler) syncAdditionalAssignees(
 			final = append(final, uuidToString(r.UserID))
 			continue
 		}
-		if err := h.Queries.RemoveIssueAssignee(ctx, db.RemoveIssueAssigneeParams{
+		if err := q.RemoveIssueAssignee(ctx, db.RemoveIssueAssigneeParams{
 			IssueID: issue.ID,
 			UserID:  r.UserID,
 		}); err != nil {
@@ -136,7 +139,7 @@ func (h *Handler) syncAdditionalAssignees(
 		if current[id.Bytes] {
 			continue
 		}
-		if err := h.Queries.AddIssueAssignee(ctx, db.AddIssueAssigneeParams{
+		if err := q.AddIssueAssignee(ctx, db.AddIssueAssigneeParams{
 			IssueID:     issue.ID,
 			WorkspaceID: issue.WorkspaceID,
 			UserID:      id,
@@ -152,56 +155,117 @@ func (h *Handler) syncAdditionalAssignees(
 	return added, removed, final, nil
 }
 
-// applyAdditionalAssigneesOnUpdate reconciles the co-assignee set after an
-// issue row update and stamps the authoritative list onto resp.
+// reconcileAdditionalAssignees brings the co-assignee set in line with an
+// issue row that was just updated through q (same transaction).
 //
 //   - touched: the request carried additional_assignee_ids → replace the set
 //     with desired (already validated against the resulting primary).
 //   - not touched: keep the set, except a member who just became the primary
 //     assignee is dropped from it (never both primary and additional).
 //
-// Returns the added/removed user ids for the issue:updated event. Writes a 500
-// and returns ok=false when persisting fails.
-func (h *Handler) applyAdditionalAssigneesOnUpdate(
-	w http.ResponseWriter,
-	r *http.Request,
+// Returns the authoritative list for the response plus the user ids that
+// gained or lost access as co-assignees, for the issue:updated event. A member
+// who moved from co-assignee to primary is still on the issue, so they are not
+// reported as removed (no "unassigned" notice, no unsubscribe).
+func reconcileAdditionalAssignees(
+	ctx context.Context,
+	q *db.Queries,
 	issue db.Issue,
-	resp *IssueResponse,
 	touched bool,
 	desired []pgtype.UUID,
-) (added, removed []string, ok bool) {
-	ctx := r.Context()
+) (final, added, removed []string, err error) {
+	primaryMember := issue.AssigneeType.Valid && issue.AssigneeType.String == "member" && issue.AssigneeID.Valid
 	if !touched {
-		rows, err := h.Queries.ListIssueAssigneesForIssues(ctx, []pgtype.UUID{issue.ID})
+		rows, err := q.ListIssueAssigneesForIssues(ctx, []pgtype.UUID{issue.ID})
 		if err != nil {
-			slog.Warn("ListIssueAssigneesForIssues failed", "error", err, "issue_id", uuidToString(issue.ID))
-			return nil, nil, true // field stays absent; cache keeps its value
+			return nil, nil, nil, err
 		}
-		primaryMember := issue.AssigneeType.Valid && issue.AssigneeType.String == "member" && issue.AssigneeID.Valid
 		desired = make([]pgtype.UUID, 0, len(rows))
-		dropped := false
 		for _, row := range rows {
 			if primaryMember && row.UserID.Bytes == issue.AssigneeID.Bytes {
-				dropped = true
 				continue
 			}
 			desired = append(desired, row.UserID)
 		}
-		if !dropped {
-			ids := make([]string, len(desired))
+		if len(desired) == len(rows) {
+			final = make([]string, len(desired))
 			for i, id := range desired {
-				ids[i] = uuidToString(id)
+				final[i] = uuidToString(id)
 			}
-			resp.AdditionalAssigneeIDs = &ids
-			return nil, nil, true
+			return final, nil, nil, nil
 		}
 	}
-	added, removed, final, err := h.syncAdditionalAssignees(ctx, issue, desired)
+	added, removed, final, err = syncAdditionalAssignees(ctx, q, issue, desired)
 	if err != nil {
-		slog.Warn("sync additional assignees failed", "error", err, "issue_id", uuidToString(issue.ID))
-		writeError(w, http.StatusInternalServerError, "failed to update assignees")
-		return nil, nil, false
+		return nil, nil, nil, err
 	}
-	resp.AdditionalAssigneeIDs = &final
-	return added, removed, true
+	if primaryMember {
+		primary := uuidToString(issue.AssigneeID)
+		kept := removed[:0]
+		for _, id := range removed {
+			if id != primary {
+				kept = append(kept, id)
+			}
+		}
+		removed = kept
+	}
+	return final, added, removed, nil
+}
+
+// errIssueNotVisible marks an update refused by the visibility re-check
+// taken under the row lock.
+var errIssueNotVisible = errors.New("issue not visible to requester")
+
+// updateIssueTx writes the issue row and reconciles its co-assignee set in one
+// transaction, under a row lock, re-checking the requester's visibility once
+// the lock is held. Returns the updated row, the authoritative co-assignee
+// list, the co-assignees added/removed, and on error an HTTP status hint
+// (404 when the issue vanished or is no longer visible, 500 otherwise).
+func (h *Handler) updateIssueTx(
+	ctx context.Context,
+	prev db.Issue,
+	params db.UpdateIssueParams,
+	restrict pgtype.UUID,
+	touchedAdditional bool,
+	desiredAdditional []pgtype.UUID,
+) (issue db.Issue, final, added, removed []string, status int, err error) {
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+	}
+	defer tx.Rollback(ctx)
+	qtx := h.Queries.WithTx(tx)
+
+	if _, err := qtx.LockIssueForUpdate(ctx, db.LockIssueForUpdateParams{ID: prev.ID, WorkspaceID: prev.WorkspaceID}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return db.Issue{}, nil, nil, nil, http.StatusNotFound, err
+		}
+		return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+	}
+	if restrict.Valid {
+		owned, err := qtx.IssueBelongsToUser(ctx, db.IssueBelongsToUserParams{
+			IssueID:     prev.ID,
+			WorkspaceID: prev.WorkspaceID,
+			UserID:      restrict,
+		})
+		if err != nil {
+			return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+		}
+		if !owned {
+			return db.Issue{}, nil, nil, nil, http.StatusNotFound, errIssueNotVisible
+		}
+	}
+
+	issue, err = qtx.UpdateIssue(ctx, params)
+	if err != nil {
+		return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+	}
+	final, added, removed, err = reconcileAdditionalAssignees(ctx, qtx, issue, touchedAdditional, desiredAdditional)
+	if err != nil {
+		return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+	}
+	return issue, final, added, removed, 0, nil
 }

@@ -839,11 +839,16 @@ func issueAssigneeAnyClause(ref string) string {
 // workspace member — so a direct issue id can't bypass the visibility gate the
 // list/board/search surfaces enforce. Fails CLOSED: a lookup error denies.
 func (h *Handler) issueAccessDenied(r *http.Request, issue db.Issue) bool {
-	restrict := h.issueVisibilityRestriction(r)
+	return h.issueAccessDeniedFor(r.Context(), h.issueVisibilityRestriction(r), issue)
+}
+
+// issueAccessDeniedFor is issueAccessDenied with the restriction resolved
+// once by the caller (batch paths check many issues for the same requester).
+func (h *Handler) issueAccessDeniedFor(ctx context.Context, restrict pgtype.UUID, issue db.Issue) bool {
 	if !restrict.Valid {
 		return false // owner (or unresolved context that already denied elsewhere)
 	}
-	owned, err := h.Queries.IssueBelongsToUser(r.Context(), db.IssueBelongsToUserParams{
+	owned, err := h.Queries.IssueBelongsToUser(ctx, db.IssueBelongsToUserParams{
 		IssueID:     issue.ID,
 		WorkspaceID: issue.WorkspaceID,
 		UserID:      restrict,
@@ -2672,6 +2677,16 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Visibility gate for writes. loadIssueForUser only gates GET, so without
+	// this a restricted (non-owner) member could update any issue by id — and
+	// read it back from the response, or make themselves its assignee to pass
+	// the read gate afterwards. 404, like the read gate, so existence is not
+	// revealed. Agents/daemons and owners are unrestricted.
+	restrictUser := h.issueVisibilityRestriction(r)
+	if h.issueAccessDeniedFor(r.Context(), restrictUser, prevIssue) {
+		writeError(w, http.StatusNotFound, "issue not found")
+		return
+	}
 	userID := requestUserID(r)
 	workspaceID := uuidToString(prevIssue.WorkspaceID)
 
@@ -2892,23 +2907,23 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	_, touchedAdditional := rawFields["additional_assignee_ids"]
 	var desiredAdditional []pgtype.UUID
 	if touchedAdditional {
-		// Joining the co-assignee set grants read access through the visibility
-		// gate, so a restricted (non-owner) member may only change it on an
-		// issue they can already see. 404, like the read gate, so the issue's
-		// existence is not revealed.
-		if h.issueAccessDenied(r, prevIssue) {
-			writeError(w, http.StatusNotFound, "issue not found")
-			return
-		}
 		desiredAdditional, ok = h.parseAdditionalAssignees(w, r.Context(), prevIssue.WorkspaceID, req.AdditionalAssigneeIDs, params.AssigneeType, params.AssigneeID)
 		if !ok {
 			return
 		}
 	}
 
-	issue, err := h.Queries.UpdateIssue(r.Context(), params)
+	// The issue row and its co-assignee set change together or not at all:
+	// both decide who can see the issue. Lock the row so concurrent updates
+	// serialize, re-check visibility under the lock (a concurrent write may
+	// have just removed the caller), then write both and commit.
+	issue, finalAdditional, assigneesAdded, assigneesRemoved, status, err := h.updateIssueTx(r.Context(), prevIssue, params, restrictUser, touchedAdditional, desiredAdditional)
 	if err != nil {
 		slog.Warn("update issue failed", append(logger.RequestAttrs(r), "error", err, "issue_id", id, "workspace_id", workspaceID)...)
+		if status == http.StatusNotFound {
+			writeError(w, status, "issue not found")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to update issue: "+err.Error())
 		return
 	}
@@ -2921,10 +2936,7 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	resp := issueToResponse(issue, prefix)
 	slog.Info("issue updated", append(logger.RequestAttrs(r), "issue_id", id, "workspace_id", workspaceID)...)
 
-	assigneesAdded, assigneesRemoved, ok := h.applyAdditionalAssigneesOnUpdate(w, r, issue, &resp, touchedAdditional, desiredAdditional)
-	if !ok {
-		return
-	}
+	resp.AdditionalAssigneeIDs = &finalAdditional
 
 	assigneeChanged := (req.AssigneeType != nil || req.AssigneeID != nil) &&
 		(prevIssue.AssigneeType.String != issue.AssigneeType.String || uuidToString(prevIssue.AssigneeID) != uuidToString(issue.AssigneeID))
@@ -3464,6 +3476,9 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 	updated := 0
 	// Resolve the actor once for the batch (used by the risk-tier sign-off gate).
 	batchActorType, _ := h.resolveActor(r, userID, workspaceID)
+	// Same write-side visibility gate as UpdateIssue: a restricted member's
+	// batch silently skips issues they cannot see, exactly like an unknown id.
+	batchRestrict := h.issueVisibilityRestriction(r)
 	for _, issueID := range req.IssueIDs {
 		issueUUID, err := util.ParseUUID(issueID)
 		if err != nil {
@@ -3474,6 +3489,9 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 			WorkspaceID: wsUUID,
 		})
 		if err != nil {
+			continue
+		}
+		if h.issueAccessDeniedFor(r.Context(), batchRestrict, prevIssue) {
 			continue
 		}
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
 	"testing"
 
 	db "github.com/jamshidtulaganov/agora/server/pkg/db/generated"
@@ -185,6 +186,46 @@ func TestIssueAdditionalAssignees(t *testing.T) {
 		t.Fatalf("restricted self-add: expected 404, got %d: %s", w.Code, w.Body.String())
 	}
 
+	// Any other update from carol is refused too, and the response does not
+	// echo the hidden issue back.
+	w = httptest.NewRecorder()
+	req = withURLParam(newRequest("PUT", "/api/issues/"+created.ID, map[string]any{"priority": "low"}), "id", created.ID)
+	req.Header.Set("X-User-ID", carol)
+	testHandler.UpdateIssue(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("restricted field update: expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "Co-assignee issue") {
+		t.Fatalf("restricted field update leaked the issue: %s", w.Body.String())
+	}
+
+	// Batch update skips issues carol cannot see — she cannot make herself
+	// the primary assignee that way either.
+	w = httptest.NewRecorder()
+	req = newRequest("POST", "/api/issues/batch-update?workspace_id="+testWorkspaceID, map[string]any{
+		"issue_ids": []string{created.ID},
+		"updates":   map[string]any{"assignee_type": "member", "assignee_id": carol},
+	})
+	req.Header.Set("X-User-ID", carol)
+	testHandler.BatchUpdateIssues(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("restricted batch: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var batch struct {
+		Updated int `json:"updated"`
+	}
+	json.NewDecoder(w.Body).Decode(&batch)
+	if batch.Updated != 0 {
+		t.Fatalf("restricted batch: expected 0 updated, got %d", batch.Updated)
+	}
+	stored, err := testHandler.Queries.GetIssue(context.Background(), parseUUID(created.ID))
+	if err != nil {
+		t.Fatalf("GetIssue: %v", err)
+	}
+	if uuidToString(stored.AssigneeID) != bob {
+		t.Fatalf("restricted batch changed the primary assignee to %s", uuidToString(stored.AssigneeID))
+	}
+
 	// A restricted member who is already on the issue (alice) may change it.
 	w = httptest.NewRecorder()
 	req = withURLParam(newRequest("PUT", "/api/issues/"+created.ID, map[string]any{
@@ -203,5 +244,46 @@ func TestIssueAdditionalAssignees(t *testing.T) {
 	}
 	if got := coAssignees(t, updated); len(got) != 0 {
 		t.Fatalf("clear: expected [], got %v", got)
+	}
+}
+
+// A member who moves from co-assignee to primary through a path that does not
+// touch issue_assignee (batch update, automations) is still on the issue: the
+// next reconcile drops the duplicate row without reporting them as removed,
+// so they get no "unassigned" notice and keep their subscription.
+func TestReconcileAdditionalAssignees_PromotedMemberNotRemoved(t *testing.T) {
+	alice := createCoAssigneeTestMember(t, "Rec Alice", "reconcile-alice@agora.test")
+	bob := createCoAssigneeTestMember(t, "Rec Bob", "reconcile-bob@agora.test")
+	ctx := context.Background()
+
+	var issueID string
+	if err := testPool.QueryRow(ctx, `
+		INSERT INTO issue (workspace_id, title, status, priority, creator_type, creator_id, assignee_type, assignee_id, position, number)
+		VALUES ($1, 'reconcile test', 'todo', 'none', 'member', $2, 'member', $3, 0,
+		        (SELECT COALESCE(MAX(number), 0) + 1 FROM issue WHERE workspace_id = $1))
+		RETURNING id`, testWorkspaceID, testUserID, bob).Scan(&issueID); err != nil {
+		t.Fatalf("insert issue: %v", err)
+	}
+	t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, issueID) })
+	for _, uid := range []string{alice, bob} {
+		if _, err := testPool.Exec(ctx, `INSERT INTO issue_assignee (issue_id, workspace_id, user_id) VALUES ($1, $2, $3)`,
+			issueID, testWorkspaceID, uid); err != nil {
+			t.Fatalf("seed issue_assignee: %v", err)
+		}
+	}
+	issue, err := testHandler.Queries.GetIssue(ctx, parseUUID(issueID))
+	if err != nil {
+		t.Fatalf("GetIssue: %v", err)
+	}
+
+	final, added, removed, err := reconcileAdditionalAssignees(ctx, testHandler.Queries, issue, false, nil)
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if !equalIDs(final, []string{alice}) {
+		t.Fatalf("final: expected [alice], got %v", final)
+	}
+	if len(added) != 0 || len(removed) != 0 {
+		t.Fatalf("expected no added/removed, got added=%v removed=%v", added, removed)
 	}
 }
