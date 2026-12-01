@@ -34,6 +34,11 @@ import { useWorkspacePaths } from "@agora/core/paths";
 import { useActorName } from "@agora/core/workspace/hooks";
 import { PROJECT_STATUS_ORDER, PROJECT_STATUS_CONFIG, PROJECT_PRIORITY_ORDER } from "@agora/core/projects/config";
 import { BOARD_STATUSES } from "@agora/core/issues/config";
+import {
+  PROJECT_BUILTIN_ORDER,
+  useProjectStatusSet,
+  visibleBuiltinStatuses,
+} from "@agora/core/projects/statuses";
 import { useStore } from "zustand";
 import { createIssueViewStore } from "@agora/core/issues/stores/view-store";
 import { ViewStoreProvider, useViewStore } from "@agora/core/issues/stores/view-store-context";
@@ -46,6 +51,7 @@ import { TitleEditor, ContentEditor, type ContentEditorRef } from "../../editor"
 import { PriorityIcon } from "../../issues/components/priority-icon";
 import { ProjectResourcesSection } from "./project-resources-section";
 import { ProjectDevServersSection } from "./project-dev-servers-section";
+import { ProjectStatusesSection } from "./project-statuses-section";
 import { ProjectSquadPicker } from "./project-squad-picker";
 import { ProjectAgentSetupSection } from "./project-agent-setup-section";
 import { ProjectBitrixSection } from "./project-bitrix-section";
@@ -232,15 +238,27 @@ function ProjectIssuesContent({
 
   const { data: childProgressMap = new Map() } = useQuery(childIssueProgressOptions(wsId));
 
+  // The project's own statuses: its visible built-ins (Blocked/Cancelled
+  // only when an admin turned them on) and its custom statuses, which the
+  // board renders as their own columns next to their base.
+  const statusSet = useProjectStatusSet(wsId, projectId);
+  // Boards never show Cancelled (it is not loaded); a project that shows it
+  // offers it in status pickers only.
+  const projectBuiltins = useMemo(
+    () => visibleBuiltinStatuses(statusSet).filter((s) => BOARD_STATUSES.includes(s)),
+    [statusSet],
+  );
   const visibleStatuses = useMemo(() => {
     if (statusFilters.length > 0)
-      return BOARD_STATUSES.filter((s) => statusFilters.includes(s));
-    return BOARD_STATUSES;
-  }, [statusFilters]);
+      return projectBuiltins.filter((s) => statusFilters.includes(s));
+    return projectBuiltins;
+  }, [statusFilters, projectBuiltins]);
 
+  // Hidden built-ins stay reachable from the hidden-columns panel, so issues
+  // in a status the project hides (e.g. old Blocked ones) are never lost.
   const hiddenStatuses = useMemo(
-    () => BOARD_STATUSES.filter((s) => !visibleStatuses.includes(s)),
-    [visibleStatuses],
+    () => PROJECT_BUILTIN_ORDER.filter((s) => !visibleStatuses.includes(s) && BOARD_STATUSES.includes(s)),
+    [visibleStatuses, projectBuiltins],
   );
 
   const updateIssueMutation = useUpdateIssue();
@@ -304,6 +322,7 @@ function ProjectIssuesContent({
           myIssuesFilter={filter}
           sort={sort}
           projectId={projectId}
+          customStatuses={statusSet.custom}
         />
       )}
       {viewMode === "list" && (
@@ -884,6 +903,9 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
 
       {/* Resources */}
       <ProjectResourcesSection projectId={projectId} />
+
+      {/* Statuses — custom statuses on top of the built-in stages */}
+      <ProjectStatusesSection projectId={projectId} />
 
       {/* Per-developer standing dev servers (preview per project → per user) */}
       <ProjectDevServersSection projectId={projectId} />

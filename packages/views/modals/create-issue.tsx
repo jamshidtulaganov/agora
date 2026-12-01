@@ -211,6 +211,11 @@ export function ManualCreatePanel({
   // Sync field changes to draft store
   const updateTitle = (v: string) => { setTitle(v); setDraft({ title: v }); };
   const updateStatus = (v: IssueStatus) => { setStatus(v); setDraft({ status: v }); };
+  // Custom status of the selected project (null = the plain built-in). Not
+  // drafted: it belongs to one project and is reset whenever that changes.
+  const [customStatusId, setCustomStatusId] = useState<string | null>(() =>
+    data && typeof data.custom_status_id === "string" ? data.custom_status_id : null,
+  );
   const updatePriority = (v: IssuePriority) => { setPriority(v); setDraft({ priority: v }); };
   const updateAssignee = (type?: IssueAssigneeType, id?: string) => {
     setAssigneeType(type); setAssigneeId(id);
@@ -263,6 +268,7 @@ export function ManualCreatePanel({
         assignee_type: assigneeType,
         assignee_id: assigneeId,
         additional_assignee_ids: additionalAssigneeIds.length > 0 ? additionalAssigneeIds : undefined,
+        custom_status_id: customStatusId && projectId ? customStatusId : undefined,
         start_date: startDate || undefined,
         due_date: dueDate || undefined,
         attachment_ids: activeAttachmentIds.length > 0 ? activeAttachmentIds : undefined,
@@ -555,7 +561,12 @@ export function ManualCreatePanel({
               {/* Status */}
               <StatusPicker
                 status={status}
-                onUpdate={(u) => { if (u.status) updateStatus(u.status); }}
+                customStatusId={customStatusId}
+                projectId={projectId ?? null}
+                onUpdate={(u) => {
+                  if (u.status) updateStatus(u.status);
+                  if ("custom_status_id" in u) setCustomStatusId(u.custom_status_id ?? null);
+                }}
                 triggerRender={<PillButton />}
                 align="start"
               />
@@ -594,7 +605,10 @@ export function ManualCreatePanel({
               {/* Project */}
               <ProjectPicker
                 projectId={projectId ?? null}
-                onUpdate={(u) => setProjectId(u.project_id ?? undefined)}
+                onUpdate={(u) => {
+                  setProjectId(u.project_id ?? undefined);
+                  setCustomStatusId(null);
+                }}
                 triggerRender={<PillButton />}
                 align="start"
               />
