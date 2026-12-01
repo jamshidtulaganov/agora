@@ -63,7 +63,7 @@ func (q *Queries) ListIssueAssigneesForIssues(ctx context.Context, issueIds []pg
 }
 
 const lockIssueForUpdate = `-- name: LockIssueForUpdate :one
-SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, archived_at FROM issue
+SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, archived_at, custom_status_id FROM issue
 WHERE id = $1 AND workspace_id = $2
 FOR UPDATE
 `
@@ -105,6 +105,7 @@ func (q *Queries) LockIssueForUpdate(ctx context.Context, arg LockIssueForUpdate
 		&i.StartDate,
 		&i.Metadata,
 		&i.ArchivedAt,
+		&i.CustomStatusID,
 	)
 	return i, err
 }

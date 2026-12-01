@@ -219,7 +219,7 @@ func (q *Queries) ListDueSprints(ctx context.Context) ([]Sprint, error) {
 }
 
 const listIssuesBySprint = `-- name: ListIssuesBySprint :many
-SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority, i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.parent_issue_id, i.acceptance_criteria, i.context_refs, i.position, i.due_date, i.created_at, i.updated_at, i.number, i.project_id, i.origin_type, i.origin_id, i.first_executed_at, i.start_date, i.metadata, i.archived_at FROM issue i JOIN issue_to_sprint x ON x.issue_id = i.id
+SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority, i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.parent_issue_id, i.acceptance_criteria, i.context_refs, i.position, i.due_date, i.created_at, i.updated_at, i.number, i.project_id, i.origin_type, i.origin_id, i.first_executed_at, i.start_date, i.metadata, i.archived_at, i.custom_status_id FROM issue i JOIN issue_to_sprint x ON x.issue_id = i.id
 WHERE x.sprint_id = $1
   AND (
     $2::uuid IS NULL
@@ -282,6 +282,7 @@ func (q *Queries) ListIssuesBySprint(ctx context.Context, arg ListIssuesBySprint
 			&i.StartDate,
 			&i.Metadata,
 			&i.ArchivedAt,
+			&i.CustomStatusID,
 		); err != nil {
 			return nil, err
 		}

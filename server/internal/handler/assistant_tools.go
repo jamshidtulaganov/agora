@@ -839,6 +839,7 @@ func (h *Handler) assistantSearchIssues(ctx context.Context, caller assistantCal
 			&sr.issue.UpdatedAt,
 			&sr.issue.Number,
 			&sr.issue.ProjectID,
+			&sr.issue.CustomStatusID,
 			&sr.totalCount,
 			&sr.matchSource,
 			&sr.matchedCommentContent,

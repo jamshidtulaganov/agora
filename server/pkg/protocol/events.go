@@ -133,8 +133,11 @@ const (
 	EventReportScheduleChanged = "report:schedule_changed"
 
 	// Project events
-	EventProjectCreated         = "project:created"
-	EventProjectUpdated         = "project:updated"
+	EventProjectCreated = "project:created"
+	EventProjectUpdated = "project:updated"
+	// EventProjectStatusesChanged fires when a project's custom statuses or
+	// optional built-in visibility change. Payload: {project_id}.
+	EventProjectStatusesChanged = "project_statuses:changed"
 	EventProjectDeleted         = "project:deleted"
 	EventProjectResourceCreated = "project_resource:created"
 	EventProjectResourceUpdated = "project_resource:updated"
