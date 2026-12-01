@@ -1397,7 +1397,13 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
           <IssueStalenessNote issueId={issue.id} />
           <PropRow label={t(($) => $.detail.prop_assignee)}>
             <div className="flex flex-col items-start gap-1">
-              <AssigneePicker assigneeType={issue.assignee_type} assigneeId={issue.assignee_id} onUpdate={handleUpdateField} align="start" />
+              <AssigneePicker
+                assigneeType={issue.assignee_type}
+                assigneeId={issue.assignee_id}
+                additionalAssigneeIds={issue.additional_assignee_ids}
+                onUpdate={handleUpdateField}
+                align="start"
+              />
               {bitrixEnabled && (
                 <>
                   {!issue.assignee_id && (

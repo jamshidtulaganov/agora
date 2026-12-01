@@ -59,8 +59,11 @@ export function filterIssues(issues: Issue[], filters: IssueFilters): Issue[] {
         if (!includeNoAssignee) return false;
       } else if (assigneeFilters.length > 0) {
         // Assigned issue — show only if assignee is in the filter list
+        // (a member filter also matches the issue's additional assignees).
         if (!assigneeFilters.some(
-          (f) => f.type === issue.assignee_type && f.id === issue.assignee_id,
+          (f) =>
+            (f.type === issue.assignee_type && f.id === issue.assignee_id) ||
+            (f.type === "member" && (issue.additional_assignee_ids ?? []).includes(f.id)),
         )) return false;
       } else {
         // Only "No assignee" is checked, no specific assignees → hide assigned issues

@@ -18,6 +18,8 @@ import {
 } from "./property-picker";
 import { useT } from "../../../i18n";
 import { matchesPinyin } from "../../../editor/extensions/pinyin-match";
+import { isMemberAssignee, memberAssigneeIds, setPrimaryAssignee, toggleMemberAssignee } from "@agora/core/issues/assignees";
+import { AssigneeAvatars } from "../assignee-avatars";
 
 /**
  * Legacy boolean shape kept around for callers (e.g. `use-issue-actions.ts`)
@@ -40,6 +42,7 @@ export function canAssignAgent(
 export function AssigneePicker({
   assigneeType,
   assigneeId,
+  additionalAssigneeIds,
   onUpdate,
   trigger: customTrigger,
   triggerRender,
@@ -49,6 +52,12 @@ export function AssigneePicker({
 }: {
   assigneeType: IssueAssigneeType | null;
   assigneeId: string | null;
+  /**
+   * Pass the issue's extra member assignees to turn on multi-assign: member
+   * rows toggle (the picker stays open), agents/squads still set the single
+   * primary. Leave undefined for the classic single-assignee picker.
+   */
+  additionalAssigneeIds?: string[];
   onUpdate: (updates: Partial<UpdateIssueRequest>) => void;
   trigger?: React.ReactNode;
   triggerRender?: React.ReactElement;
@@ -94,13 +103,40 @@ export function AssigneePicker({
     .filter((s) => !s.archived_at && (s.name.toLowerCase().includes(query) || matchesPinyin(s.name, query)))
     .sort((a, b) => getFreq("squad", b.id) - getFreq("squad", a.id));
 
-  const isSelected = (type: string, id: string) =>
-    assigneeType === type && assigneeId === id;
+  const multi = additionalAssigneeIds !== undefined;
+  const assigneeState = {
+    assignee_type: assigneeType,
+    assignee_id: assigneeId,
+    additional_assignee_ids: additionalAssigneeIds ?? [],
+  };
+  const extraCount = multi
+    ? memberAssigneeIds(assigneeState).filter((id) => !(assigneeType === "member" && id === assigneeId)).length
+    : 0;
 
-  const triggerLabel =
+  const isSelected = (type: string, id: string) =>
+    multi && type === "member"
+      ? isMemberAssignee(assigneeState, id)
+      : assigneeType === type && assigneeId === id;
+
+  // Agents and squads are always the single primary. In multi mode a member
+  // who was primary stays on the task as an additional assignee.
+  const pickPrimary = (type: "agent" | "squad", id: string) => {
+    onUpdate(multi ? setPrimaryAssignee(assigneeState, type, id) : { assignee_type: type, assignee_id: id });
+    setOpen(false);
+  };
+
+  // "Alice +2": the first person on the task, then how many more.
+  const firstExtraId = memberAssigneeIds(assigneeState).find(
+    (id) => !(assigneeType === "member" && id === assigneeId),
+  );
+  const firstName =
     assigneeType && assigneeId
       ? getActorName(assigneeType, assigneeId)
-      : t(($) => $.pickers.assignee.trigger_unassigned);
+      : firstExtraId
+        ? getActorName("member", firstExtraId)
+        : t(($) => $.pickers.assignee.trigger_unassigned);
+  const headCount = (assigneeType && assigneeId ? 1 : 0) + extraCount;
+  const triggerLabel = headCount > 1 ? `${firstName} +${headCount - 1}` : firstName;
 
   return (
     <PropertyPicker
@@ -116,7 +152,17 @@ export function AssigneePicker({
       onSearchChange={setFilter}
       triggerRender={triggerRender}
       trigger={
-        customTrigger ? customTrigger : assigneeType && assigneeId ? (
+        customTrigger ? customTrigger : multi && extraCount > 0 ? (
+          <>
+            <AssigneeAvatars
+              assigneeType={assigneeType}
+              assigneeId={assigneeId}
+              additionalAssigneeIds={additionalAssigneeIds}
+              size={18}
+            />
+            <span className="truncate">{triggerLabel}</span>
+          </>
+        ) : assigneeType && assigneeId ? (
           <>
             <ActorAvatar actorType={assigneeType} actorId={assigneeId} size={18} enableHoverCard showStatusDot />
             <span className="truncate">{triggerLabel}</span>
@@ -129,9 +175,13 @@ export function AssigneePicker({
       {/* Unassigned option — hidden when search is active */}
       {!query && (
         <PickerItem
-          selected={!assigneeType && !assigneeId}
+          selected={!assigneeType && !assigneeId && extraCount === 0}
           onClick={() => {
-            onUpdate({ assignee_type: null, assignee_id: null });
+            onUpdate(
+              multi
+                ? { assignee_type: null, assignee_id: null, additional_assignee_ids: [] }
+                : { assignee_type: null, assignee_id: null },
+            );
             setOpen(false);
           }}
         >
@@ -148,6 +198,12 @@ export function AssigneePicker({
               key={m.user_id}
               selected={isSelected("member", m.user_id)}
               onClick={() => {
+                if (multi) {
+                  // Toggle and keep the picker open so several people can be
+                  // added in one go.
+                  onUpdate(toggleMemberAssignee(assigneeState, m.user_id));
+                  return;
+                }
                 onUpdate({
                   assignee_type: "member",
                   assignee_id: m.user_id,
@@ -184,11 +240,7 @@ export function AssigneePicker({
                 tooltip={!allowed ? decision.message : undefined}
                 onClick={() => {
                   if (!allowed) return;
-                  onUpdate({
-                    assignee_type: "agent",
-                    assignee_id: a.id,
-                  });
-                  setOpen(false);
+                  pickPrimary("agent", a.id);
                 }}
               >
                 <ActorAvatar actorType="agent" actorId={a.id} size={18} showStatusDot />
@@ -210,13 +262,7 @@ export function AssigneePicker({
             <PickerItem
               key={s.id}
               selected={isSelected("squad", s.id)}
-              onClick={() => {
-                onUpdate({
-                  assignee_type: "squad",
-                  assignee_id: s.id,
-                });
-                setOpen(false);
-              }}
+              onClick={() => pickPrimary("squad", s.id)}
             >
               <ActorAvatar actorType="squad" actorId={s.id} size={18} />
               <span className="truncate">{s.name}</span>
