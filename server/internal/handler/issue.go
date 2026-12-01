@@ -76,6 +76,11 @@ type IssueResponse struct {
 	// is absent (omitempty) on list/broadcast paths — the client renders
 	// "Orchestrated by X" only on the issue it opened.
 	OrchestratorAgentID *string `json:"orchestrator_agent_id,omitempty"`
+	// AdditionalAssigneeIDs are the member user ids that share this issue with
+	// the primary assignee (issue_assignee). Same nil-pointer contract as
+	// Labels: absent = "not loaded on this path, keep the cached value";
+	// non-nil (incl. empty) = authoritative.
+	AdditionalAssigneeIDs *[]string `json:"additional_assignee_ids,omitempty"`
 }
 
 func issueToResponse(i db.Issue, issuePrefix string) IssueResponse {
@@ -798,6 +803,7 @@ func issueOwnershipClause(ref, wsRef string) string {
 	return fmt.Sprintf(`(
     (i.creator_type = 'member' AND i.creator_id = %[1]s::uuid)
     OR (i.assignee_type = 'member' AND i.assignee_id = %[1]s::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = %[1]s::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a WHERE a.workspace_id = %[2]s AND a.owner_id = %[1]s::uuid))
     OR (i.assignee_type = 'squad' AND i.assignee_id IN (
@@ -808,6 +814,23 @@ func issueOwnershipClause(ref, wsRef string) string {
           UNION SELECT sm.squad_id FROM squad_member sm JOIN squad s ON s.id = sm.squad_id
             JOIN agent a ON a.id = sm.member_id
            WHERE s.workspace_id = %[2]s AND sm.member_type = 'agent' AND a.owner_id = %[1]s::uuid)))`, ref, wsRef)
+}
+
+// issueAssigneeMatchClause matches issues assigned to the user bound to `ref`
+// (a $N placeholder): either as the primary assignee or as an additional
+// member assignee (issue_assignee). Every "assigned to X" filter goes through
+// here so co-assigned issues show up wherever the primary would.
+func issueAssigneeMatchClause(ref string) string {
+	return fmt.Sprintf(
+		"(i.assignee_id = %[1]s::uuid OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = %[1]s::uuid))",
+		ref)
+}
+
+// issueAssigneeAnyClause is issueAssigneeMatchClause for a uuid[] placeholder.
+func issueAssigneeAnyClause(ref string) string {
+	return fmt.Sprintf(
+		"(i.assignee_id = ANY(%[1]s::uuid[]) OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = ANY(%[1]s::uuid[])))",
+		ref)
 }
 
 // issueAccessDenied reports whether the requester is a restricted (non-owner)
@@ -931,6 +954,7 @@ func (h *Handler) ListIssues(w http.ResponseWriter, r *http.Request) {
 		}
 		labelsMap := h.labelsByIssue(ctx, wsUUID, ids)
 		sprintMap := h.sprintIdsByIssue(ctx, ids)
+		assigneesMap := h.additionalAssigneesByIssue(ctx, ids)
 		resp := make([]IssueResponse, len(issues))
 		for i, issue := range issues {
 			resp[i] = openIssueRowToResponse(issue, prefix)
@@ -942,6 +966,7 @@ func (h *Handler) ListIssues(w http.ResponseWriter, r *http.Request) {
 			if sid, ok := sprintMap[resp[i].ID]; ok {
 				resp[i].SprintID = &sid
 			}
+			attachAdditionalAssignees(&resp[i], assigneesMap)
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -1029,10 +1054,10 @@ func (h *Handler) ListIssues(w http.ResponseWriter, r *http.Request) {
 		where = append(where, fmt.Sprintf("i.priority = %s", addArg(priorityFilter.String)))
 	}
 	if assigneeFilter.Valid {
-		where = append(where, fmt.Sprintf("i.assignee_id = %s::uuid", addArg(assigneeFilter)))
+		where = append(where, issueAssigneeMatchClause(addArg(assigneeFilter)))
 	}
 	if len(assigneeIdsFilter) > 0 {
-		where = append(where, fmt.Sprintf("i.assignee_id = ANY(%s::uuid[])", addArg(assigneeIdsFilter)))
+		where = append(where, issueAssigneeAnyClause(addArg(assigneeIdsFilter)))
 	}
 	if creatorFilter.Valid {
 		where = append(where, fmt.Sprintf("i.creator_id = %s::uuid", addArg(creatorFilter)))
@@ -1169,6 +1194,7 @@ LIMIT %s OFFSET %s`, whereSql, orderBy, limitRef, offsetRef)
 	}
 	labelsMap := h.labelsByIssue(ctx, wsUUID, ids)
 	sprintMap := h.sprintIdsByIssue(ctx, ids)
+	assigneesMap := h.additionalAssigneesByIssue(ctx, ids)
 	resp := make([]IssueResponse, len(issues))
 	for i, issue := range issues {
 		resp[i] = issueListRowToResponse(issue, prefix)
@@ -1180,6 +1206,7 @@ LIMIT %s OFFSET %s`, whereSql, orderBy, limitRef, offsetRef)
 		if sid, ok := sprintMap[resp[i].ID]; ok {
 			resp[i].SprintID = &sid
 		}
+		attachAdditionalAssignees(&resp[i], assigneesMap)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1331,7 +1358,7 @@ func (h *Handler) ListGroupedIssues(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		where = append(where, fmt.Sprintf("i.assignee_id = %s::uuid", addArg(id)))
+		where = append(where, issueAssigneeMatchClause(addArg(id)))
 	}
 	if raw := r.URL.Query().Get("assignee_ids"); raw != "" {
 		ids, ok := parseUUIDParamList(w, raw, "assignee_ids")
@@ -1339,7 +1366,7 @@ func (h *Handler) ListGroupedIssues(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(ids) > 0 {
-			where = append(where, fmt.Sprintf("i.assignee_id = ANY(%s::uuid[])", addArg(ids)))
+			where = append(where, issueAssigneeAnyClause(addArg(ids)))
 		}
 	}
 	if raw := r.URL.Query().Get("creator_id"); raw != "" {
@@ -1418,6 +1445,12 @@ func (h *Handler) ListGroupedIssues(w http.ResponseWriter, r *http.Request) {
 	if len(assigneeFilters) > 0 || includeNoAssignee {
 		ors := make([]string, 0, len(assigneeFilters)+1)
 		for _, filter := range assigneeFilters {
+			if filter.actorType == "member" {
+				// A member filter also matches issues the member co-owns as an
+				// additional assignee (issue_assignee), not just the primary.
+				ors = append(ors, issueAssigneeMatchClause(addArg(filter.actorID)))
+				continue
+			}
 			ors = append(ors, fmt.Sprintf(
 				"(i.assignee_type = %s::text AND i.assignee_id = %s::uuid)",
 				addArg(filter.actorType),
@@ -1620,6 +1653,7 @@ ORDER BY
 	}
 	labelsMap := h.labelsByIssue(ctx, wsUUID, ids)
 	sprintMap := h.sprintIdsByIssue(ctx, ids)
+	assigneesMap := h.additionalAssigneesByIssue(ctx, ids)
 	prefix := h.getIssuePrefix(ctx, wsUUID)
 
 	groups := []IssueAssigneeGroupResponse{}
@@ -1648,6 +1682,7 @@ ORDER BY
 		if sid, ok := sprintMap[issue.ID]; ok {
 			issue.SprintID = &sid
 		}
+		attachAdditionalAssignees(&issue, assigneesMap)
 		groups[idx].Issues = append(groups[idx].Issues, issue)
 	}
 
@@ -1670,6 +1705,7 @@ func (h *Handler) GetIssue(w http.ResponseWriter, r *http.Request) {
 	if sid, ok := h.sprintIdsByIssue(r.Context(), []pgtype.UUID{issue.ID})[uuidToString(issue.ID)]; ok {
 		resp.SprintID = &sid
 	}
+	attachAdditionalAssignees(&resp, h.additionalAssigneesByIssue(r.Context(), []pgtype.UUID{issue.ID}))
 	// The orchestrator that owns this task's pipeline (mandatory-attach). Detail
 	// only — the client resolves the agent's name/avatar from its own cache, so
 	// we emit just the id (like assignee_id).
@@ -2140,6 +2176,9 @@ type CreateIssueRequest struct {
 	StartDate     *string  `json:"start_date"`
 	DueDate       *string  `json:"due_date"`
 	AttachmentIDs []string `json:"attachment_ids,omitempty"`
+	// AdditionalAssigneeIDs are extra member assignees beside the primary
+	// assignee (see issue_assignee.go).
+	AdditionalAssigneeIDs []string `json:"additional_assignee_ids,omitempty"`
 	// OriginType / OriginID stamp the new issue with its provenance so
 	// platform-internal flows can deterministically locate it later. Only
 	// trusted callers should set these — currently the daemon CLI passes
@@ -2212,6 +2251,14 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	if status, msg := h.validateAssigneePair(r.Context(), r, workspaceID, assigneeType, assigneeID); status != 0 {
 		writeError(w, status, msg)
 		return
+	}
+	additionalAssignees, ok := h.parseAdditionalAssignees(w, r.Context(), wsUUID, req.AdditionalAssigneeIDs, assigneeType, assigneeID)
+	if !ok {
+		return
+	}
+	additionalAssigneeStrs := make([]string, len(additionalAssignees))
+	for i, id := range additionalAssignees {
+		additionalAssigneeStrs[i] = uuidToString(id)
 	}
 
 	var parentIssueID pgtype.UUID
@@ -2330,31 +2377,33 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res, err := h.IssueService.Create(r.Context(), service.IssueCreateParams{
-		WorkspaceID:    wsUUID,
-		Title:          req.Title,
-		Description:    ptrToText(req.Description),
-		Status:         status,
-		Priority:       priority,
-		AssigneeType:   assigneeType,
-		AssigneeID:     assigneeID,
-		CreatorType:    creatorType,
-		CreatorID:      parseUUID(actualCreatorID),
-		ParentIssueID:  parentIssueID,
-		ProjectID:      projectID,
-		StartDate:      startDate,
-		DueDate:        dueDate,
-		OriginType:     originType,
-		OriginID:       originID,
-		AttachmentIDs:  attachmentIDs,
-		AllowDuplicate: req.AllowDuplicate,
+		WorkspaceID:           wsUUID,
+		Title:                 req.Title,
+		Description:           ptrToText(req.Description),
+		Status:                status,
+		Priority:              priority,
+		AssigneeType:          assigneeType,
+		AssigneeID:            assigneeID,
+		CreatorType:           creatorType,
+		CreatorID:             parseUUID(actualCreatorID),
+		ParentIssueID:         parentIssueID,
+		ProjectID:             projectID,
+		StartDate:             startDate,
+		DueDate:               dueDate,
+		OriginType:            originType,
+		OriginID:              originID,
+		AttachmentIDs:         attachmentIDs,
+		AllowDuplicate:        req.AllowDuplicate,
+		AdditionalAssigneeIDs: additionalAssignees,
 	}, service.IssueCreateOpts{
 		AssistantCreatorID: assistantIssueCreator(r.Context(), actualCreatorID),
-		ActorID:          actualCreatorID,
-		AnalyticsAgentID: analyticsAgentID,
-		Platform:         clientPlatform,
+		ActorID:            actualCreatorID,
+		AnalyticsAgentID:   analyticsAgentID,
+		Platform:           clientPlatform,
 		BroadcastPayload: func(issue db.Issue, atts []db.Attachment) map[string]any {
 			payload := issueToResponse(issue, prefix)
 			payload.Attachments = buildAttachmentResponses(atts)
+			payload.AdditionalAssigneeIDs = &additionalAssigneeStrs
 			eventPayload := map[string]any{"issue": payload}
 			if suppressExternalNotifications {
 				eventPayload[protocol.EventPayloadSuppressExternalNotifications] = true
@@ -2392,6 +2441,7 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 
 	resp := issueToResponse(issue, prefix)
 	resp.Attachments = buildAttachmentResponses(res.Attachments)
+	resp.AdditionalAssigneeIDs = &additionalAssigneeStrs
 	writeJSON(w, http.StatusCreated, resp)
 }
 
@@ -2418,6 +2468,9 @@ type UpdateIssueRequest struct {
 	// editor's preview Eye keeps working past a refresh. Existing bindings
 	// are idempotent — re-sending the same id is a no-op.
 	AttachmentIDs []string `json:"attachment_ids"`
+	// AdditionalAssigneeIDs, when present (even []), REPLACES the issue's
+	// co-assignee set. Absent = leave it alone.
+	AdditionalAssigneeIDs []string `json:"additional_assignee_ids"`
 }
 
 // maybeEnqueueKnowledgeCapture fires a one-off knowledge-capture run when an
@@ -2834,6 +2887,17 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Co-assignees: an explicit list replaces the set. Validated against the
+	// RESULTING primary so a member is never both primary and additional.
+	_, touchedAdditional := rawFields["additional_assignee_ids"]
+	var desiredAdditional []pgtype.UUID
+	if touchedAdditional {
+		desiredAdditional, ok = h.parseAdditionalAssignees(w, r.Context(), prevIssue.WorkspaceID, req.AdditionalAssigneeIDs, params.AssigneeType, params.AssigneeID)
+		if !ok {
+			return
+		}
+	}
+
 	issue, err := h.Queries.UpdateIssue(r.Context(), params)
 	if err != nil {
 		slog.Warn("update issue failed", append(logger.RequestAttrs(r), "error", err, "issue_id", id, "workspace_id", workspaceID)...)
@@ -2848,6 +2912,11 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	prefix := h.getIssuePrefix(r.Context(), issue.WorkspaceID)
 	resp := issueToResponse(issue, prefix)
 	slog.Info("issue updated", append(logger.RequestAttrs(r), "issue_id", id, "workspace_id", workspaceID)...)
+
+	assigneesAdded, assigneesRemoved, ok := h.applyAdditionalAssigneesOnUpdate(w, r, issue, &resp, touchedAdditional, desiredAdditional)
+	if !ok {
+		return
+	}
 
 	assigneeChanged := (req.AssigneeType != nil || req.AssigneeID != nil) &&
 		(prevIssue.AssigneeType.String != issue.AssigneeType.String || uuidToString(prevIssue.AssigneeID) != uuidToString(issue.AssigneeID))
@@ -2885,6 +2954,8 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 		"prev_description":    textToPtr(prevIssue.Description),
 		"creator_type":        prevIssue.CreatorType,
 		"creator_id":          uuidToString(prevIssue.CreatorID),
+		"assignees_added":     assigneesAdded,
+		"assignees_removed":   assigneesRemoved,
 	})
 
 	// Reconcile task queue when assignee changes.
@@ -3254,17 +3325,25 @@ func (h *Handler) DeleteIssue(w http.ResponseWriter, r *http.Request) {
 	// between the final safety check and DELETE.
 	var deleteTx pgx.Tx
 	if exec := assistantExecutionFrom(r.Context()); exec != nil && exec.tool == assistant.ToolDeleteIssue {
-		if !exec.authorized { writeError(w, http.StatusForbidden, "this action needs confirmation"); return }
+		if !exec.authorized {
+			writeError(w, http.StatusForbidden, "this action needs confirmation")
+			return
+		}
 		var err error
 		deleteTx, err = h.TxStarter.Begin(r.Context())
-		if err != nil { writeError(w, http.StatusInternalServerError, "could not check deletion safety"); return }
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not check deletion safety")
+			return
+		}
 		defer deleteTx.Rollback(r.Context())
 		var lockedID pgtype.UUID
 		if err := deleteTx.QueryRow(r.Context(), `SELECT id FROM issue WHERE id=$1 AND workspace_id=$2 FOR UPDATE`, issue.ID, issue.WorkspaceID).Scan(&lockedID); err != nil {
-			writeError(w, http.StatusConflict, "issue is no longer available"); return
+			writeError(w, http.StatusConflict, "issue is no longer available")
+			return
 		}
 		if err := checkAssistantIssueDeletion(r.Context(), deleteTx, requestUserID(r), issue.ID, issue.WorkspaceID); err != nil {
-			writeError(w, http.StatusForbidden, err.Error()); return
+			writeError(w, http.StatusForbidden, err.Error())
+			return
 		}
 		queries = h.Queries.WithTx(deleteTx)
 	}
@@ -3285,7 +3364,10 @@ func (h *Handler) DeleteIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if deleteTx != nil {
-		if err := deleteTx.Commit(r.Context()); err != nil { writeError(w, http.StatusInternalServerError, "failed to commit issue deletion"); return }
+		if err := deleteTx.Commit(r.Context()); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to commit issue deletion")
+			return
+		}
 	}
 
 	h.deleteS3Objects(r.Context(), attachmentURLs)

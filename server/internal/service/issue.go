@@ -83,6 +83,10 @@ type IssueCreateParams struct {
 	// decomposition to stamp design_proposal_comment_id / design_plan_index /
 	// design_depends_on.
 	Metadata map[string]any
+	// AdditionalAssigneeIDs are extra member assignees (issue_assignee) beside
+	// the primary AssigneeType/AssigneeID. The caller validates membership and
+	// de-duplicates against the primary; rows are written inside the create tx.
+	AdditionalAssigneeIDs []pgtype.UUID
 }
 
 // IssueCreateOpts groups optional knobs for IssueService.Create. Most
@@ -356,6 +360,16 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 			Value:       value,
 		}); serr == nil {
 			issue = updated
+		}
+	}
+
+	for _, userID := range p.AdditionalAssigneeIDs {
+		if err := qtx.AddIssueAssignee(ctx, db.AddIssueAssigneeParams{
+			IssueID:     issue.ID,
+			WorkspaceID: issue.WorkspaceID,
+			UserID:      userID,
+		}); err != nil {
+			return IssueCreateResult{}, fmt.Errorf("add issue assignee: %w", err)
 		}
 	}
 

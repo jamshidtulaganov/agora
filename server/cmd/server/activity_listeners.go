@@ -142,6 +142,33 @@ func registerActivityListeners(bus *events.Bus, queries *db.Queries) {
 			}
 		}
 
+		// One activity row per co-assignee added / removed.
+		recordCoAssignee := func(action string, ids []string) {
+			for _, uid := range ids {
+				details, _ := json.Marshal(map[string]string{"user_type": "member", "user_id": uid})
+				activity, err := queries.CreateActivity(ctx, db.CreateActivityParams{
+					WorkspaceID: parseUUID(issue.WorkspaceID),
+					IssueID:     parseUUID(issue.ID),
+					ActorType:   util.StrToText(e.ActorType),
+					ActorID:     optionalUUID(e.ActorID),
+					Action:      action,
+					Details:     details,
+				})
+				if err != nil {
+					slog.Error("activity: failed to record co-assignee change",
+						"issue_id", issue.ID, "action", action, "error", err)
+					continue
+				}
+				publishActivityEvent(bus, e, activity)
+			}
+		}
+		if added, _ := payload["assignees_added"].([]string); len(added) > 0 {
+			recordCoAssignee("assignee_added", added)
+		}
+		if removed, _ := payload["assignees_removed"].([]string); len(removed) > 0 {
+			recordCoAssignee("assignee_removed", removed)
+		}
+
 		if startDateChanged, _ := payload["start_date_changed"].(bool); startDateChanged {
 			prevStartDate := ""
 			if v, ok := payload["prev_start_date"].(*string); ok && v != nil {

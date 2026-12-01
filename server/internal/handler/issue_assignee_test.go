@@ -1,0 +1,183 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sort"
+	"testing"
+
+	db "github.com/jamshidtulaganov/agora/server/pkg/db/generated"
+)
+
+func createCoAssigneeTestMember(t *testing.T, name, email string) string {
+	t.Helper()
+	ctx := context.Background()
+	var userID string
+	if err := testPool.QueryRow(ctx, `INSERT INTO "user" (name, email) VALUES ($1, $2) RETURNING id`, name, email).Scan(&userID); err != nil {
+		t.Fatalf("create user %s: %v", email, err)
+	}
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM "user" WHERE id = $1`, userID)
+	})
+	if _, err := testPool.Exec(ctx, `INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'member')`, testWorkspaceID, userID); err != nil {
+		t.Fatalf("add member %s: %v", email, err)
+	}
+	return userID
+}
+
+func coAssignees(t *testing.T, resp IssueResponse) []string {
+	t.Helper()
+	if resp.AdditionalAssigneeIDs == nil {
+		t.Fatalf("additional_assignee_ids missing from response")
+	}
+	out := append([]string{}, (*resp.AdditionalAssigneeIDs)...)
+	sort.Strings(out)
+	return out
+}
+
+func sortedIDs(ids ...string) []string {
+	out := append([]string{}, ids...)
+	sort.Strings(out)
+	return out
+}
+
+func equalIDs(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func updateIssueForTest(t *testing.T, issueID string, body map[string]any) (*httptest.ResponseRecorder, IssueResponse) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	req := withURLParam(newRequest("PUT", "/api/issues/"+issueID, body), "id", issueID)
+	testHandler.UpdateIssue(w, req)
+	var resp IssueResponse
+	if w.Code == http.StatusOK {
+		json.NewDecoder(w.Body).Decode(&resp)
+	}
+	return w, resp
+}
+
+func TestIssueAdditionalAssignees(t *testing.T) {
+	alice := createCoAssigneeTestMember(t, "Co Alice", "co-assignee-alice@agora.test")
+	bob := createCoAssigneeTestMember(t, "Co Bob", "co-assignee-bob@agora.test")
+
+	// Create: primary = test user; the primary and duplicates are dropped from
+	// the additional list.
+	w := httptest.NewRecorder()
+	testHandler.CreateIssue(w, newRequest("POST", "/api/issues?workspace_id="+testWorkspaceID, map[string]any{
+		"title":                   "Co-assignee issue",
+		"status":                  "todo",
+		"assignee_type":           "member",
+		"assignee_id":             testUserID,
+		"additional_assignee_ids": []string{alice, testUserID, alice},
+	}))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("CreateIssue: expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var created IssueResponse
+	json.NewDecoder(w.Body).Decode(&created)
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, created.ID)
+	})
+	if got := coAssignees(t, created); !equalIDs(got, []string{alice}) {
+		t.Fatalf("create: expected [alice], got %v", got)
+	}
+
+	// Detail carries the list.
+	w = httptest.NewRecorder()
+	testHandler.GetIssue(w, withURLParam(newRequest("GET", "/api/issues/"+created.ID, nil), "id", created.ID))
+	var fetched IssueResponse
+	json.NewDecoder(w.Body).Decode(&fetched)
+	if got := coAssignees(t, fetched); !equalIDs(got, []string{alice}) {
+		t.Fatalf("detail: expected [alice], got %v", got)
+	}
+
+	// "Assigned to alice" includes the issue even though she isn't primary.
+	w = httptest.NewRecorder()
+	testHandler.ListIssues(w, newRequest("GET", "/api/issues?workspace_id="+testWorkspaceID+"&assignee_id="+alice, nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("ListIssues: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var list struct {
+		Issues []IssueResponse `json:"issues"`
+	}
+	json.NewDecoder(w.Body).Decode(&list)
+	found := false
+	for _, is := range list.Issues {
+		if is.ID == created.ID {
+			found = true
+			if got := coAssignees(t, is); !equalIDs(got, []string{alice}) {
+				t.Fatalf("list: expected [alice], got %v", got)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("ListIssues assignee_id=alice: co-assigned issue missing")
+	}
+
+	// Non-owner visibility gate admits a co-assignee.
+	owned, err := testHandler.Queries.IssueBelongsToUser(context.Background(), db.IssueBelongsToUserParams{
+		IssueID:     parseUUID(created.ID),
+		WorkspaceID: parseUUID(testWorkspaceID),
+		UserID:      parseUUID(alice),
+	})
+	if err != nil || !owned {
+		t.Fatalf("IssueBelongsToUser(alice): expected true, got %v (err %v)", owned, err)
+	}
+
+	// Replace the set.
+	w, updated := updateIssueForTest(t, created.ID, map[string]any{"additional_assignee_ids": []string{alice, bob}})
+	if w.Code != http.StatusOK {
+		t.Fatalf("update set: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := coAssignees(t, updated); !equalIDs(got, sortedIDs(alice, bob)) {
+		t.Fatalf("update set: expected [alice bob], got %v", got)
+	}
+
+	// Unrelated update leaves the set alone and still reports it.
+	w, updated = updateIssueForTest(t, created.ID, map[string]any{"priority": "high"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("priority update: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := coAssignees(t, updated); !equalIDs(got, sortedIDs(alice, bob)) {
+		t.Fatalf("priority update: expected [alice bob], got %v", got)
+	}
+
+	// Promoting bob to primary drops him from the additional set.
+	w, updated = updateIssueForTest(t, created.ID, map[string]any{"assignee_type": "member", "assignee_id": bob})
+	if w.Code != http.StatusOK {
+		t.Fatalf("promote: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := coAssignees(t, updated); !equalIDs(got, []string{alice}) {
+		t.Fatalf("promote: expected [alice], got %v", got)
+	}
+
+	// A non-member is rejected and nothing changes.
+	w, _ = updateIssueForTest(t, created.ID, map[string]any{"additional_assignee_ids": []string{"00000000-0000-0000-0000-000000000001"}})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("non-member: expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+	w, _ = updateIssueForTest(t, created.ID, map[string]any{"additional_assignee_ids": []string{"not-a-uuid"}})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("bad uuid: expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Empty list clears.
+	w, updated = updateIssueForTest(t, created.ID, map[string]any{"additional_assignee_ids": []string{}})
+	if w.Code != http.StatusOK {
+		t.Fatalf("clear: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := coAssignees(t, updated); len(got) != 0 {
+		t.Fatalf("clear: expected [], got %v", got)
+	}
+}

@@ -40,6 +40,13 @@ func registerSubscriberListeners(bus *events.Bus, queries *db.Queries) {
 			}
 		}
 
+		// Subscribe additional (co-)assignees.
+		if issue.AdditionalAssigneeIDs != nil {
+			for _, uid := range *issue.AdditionalAssigneeIDs {
+				addSubscriber(bus, queries, e.WorkspaceID, issue.ID, "member", uid, "assignee")
+			}
+		}
+
 		// Subscribe @mentioned users in description
 		if issue.Description != nil && *issue.Description != "" {
 			for _, m := range parseMentions(*issue.Description) {
@@ -65,6 +72,13 @@ func registerSubscriberListeners(bus *events.Bus, queries *db.Queries) {
 				if rt, rid, ok := resolveAssigneeRecipient(queries, *issue.AssigneeType, *issue.AssigneeID); ok {
 					addSubscriber(bus, queries, e.WorkspaceID, issue.ID, rt, rid, "assignee")
 				}
+			}
+		}
+
+		// Subscribe newly added co-assignees.
+		if added, _ := payload["assignees_added"].([]string); len(added) > 0 {
+			for _, uid := range added {
+				addSubscriber(bus, queries, e.WorkspaceID, issue.ID, "member", uid, "assignee")
 			}
 		}
 

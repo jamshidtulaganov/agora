@@ -25,6 +25,7 @@ WITH candidate AS (
         $3::uuid IS NULL
         OR (i.creator_type = 'member' AND i.creator_id = $3::uuid)
         OR (i.assignee_type = 'member' AND i.assignee_id = $3::uuid)
+        OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = $3::uuid)
         OR (i.assignee_type = 'agent' AND i.assignee_id IN (
               SELECT a.id FROM agent a
                WHERE a.workspace_id = $1

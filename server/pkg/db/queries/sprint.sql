@@ -78,6 +78,7 @@ WHERE x.sprint_id = $1
   AND (
     sqlc.narg('restrict_to_user')::uuid IS NULL
     OR (i.assignee_type = 'member' AND i.assignee_id = sqlc.narg('restrict_to_user')::uuid)
+    OR EXISTS (SELECT 1 FROM issue_assignee ia WHERE ia.issue_id = i.id AND ia.user_id = sqlc.narg('restrict_to_user')::uuid)
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a WHERE a.workspace_id = i.workspace_id AND a.owner_id = sqlc.narg('restrict_to_user')::uuid))
     OR (i.assignee_type = 'squad' AND i.assignee_id IN (

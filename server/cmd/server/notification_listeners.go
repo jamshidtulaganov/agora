@@ -575,6 +575,24 @@ func registerNotificationListeners(bus *events.Bus, queries *db.Queries) {
 			}
 		}
 
+		// Direct notification to each additional (co-)assignee.
+		if issue.AdditionalAssigneeIDs != nil {
+			for _, uid := range *issue.AdditionalAssigneeIDs {
+				if skip[uid] {
+					continue
+				}
+				skip[uid] = true
+				notifyDirect(ctx, queries, bus,
+					"member", uid,
+					issue.WorkspaceID, e, issue.ID, issue.Status,
+					"issue_assigned", "action_required",
+					issue.Title,
+					"",
+					emptyDetails,
+				)
+			}
+		}
+
 		// Notify @mentions in description
 		if issue.Description != nil && *issue.Description != "" {
 			mentions := parseMentions(*issue.Description)
@@ -656,6 +674,34 @@ func registerNotificationListeners(bus *events.Bus, queries *db.Queries) {
 				exclude, "assignee_changed", "info",
 				issue.Title, "",
 				assigneeDetails)
+		}
+
+		// Co-assignees: direct notice to each person added or removed. The
+		// rest of the subscribers are not pinged — sharing a task is between
+		// the people on it.
+		if added, _ := payload["assignees_added"].([]string); len(added) > 0 {
+			for _, uid := range added {
+				details, _ := json.Marshal(map[string]any{"new_assignee_type": "member", "new_assignee_id": uid})
+				notifyDirect(ctx, queries, bus,
+					"member", uid,
+					e.WorkspaceID, e, issue.ID, issue.Status,
+					"issue_assigned", "action_required",
+					issue.Title, "",
+					details,
+				)
+			}
+		}
+		if removed, _ := payload["assignees_removed"].([]string); len(removed) > 0 {
+			for _, uid := range removed {
+				details, _ := json.Marshal(map[string]any{"prev_assignee_type": "member", "prev_assignee_id": uid})
+				notifyDirect(ctx, queries, bus,
+					"member", uid,
+					e.WorkspaceID, e, issue.ID, issue.Status,
+					"unassigned", "info",
+					issue.Title, "",
+					details,
+				)
+			}
 		}
 
 		if statusChanged {
