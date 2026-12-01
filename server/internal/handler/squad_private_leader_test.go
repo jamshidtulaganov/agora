@@ -174,6 +174,10 @@ func TestComment_SquadPrivateLeader_PlainMemberNoEnqueue(t *testing.T) {
 		testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, issueID)
 	})
 
+	// The plain member is on the issue (co-assignee) so they can see it and
+	// the comment reaches the private-leader trigger guard.
+	shareIssueWithMember(t, issueID, memberID)
+
 	// Plain member posts a plain comment (not a @mention).
 	w := httptest.NewRecorder()
 	r := newRequestAs(memberID, "POST", "/api/issues/"+issueID+"/comments", map[string]any{

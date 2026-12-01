@@ -2677,16 +2677,9 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Visibility gate for writes. loadIssueForUser only gates GET, so without
-	// this a restricted (non-owner) member could update any issue by id — and
-	// read it back from the response, or make themselves its assignee to pass
-	// the read gate afterwards. 404, like the read gate, so existence is not
-	// revealed. Agents/daemons and owners are unrestricted.
+	// loadIssueForUser already refused issues the caller cannot see; the
+	// restriction is re-checked under the row lock in updateIssueTx.
 	restrictUser := h.issueVisibilityRestriction(r)
-	if h.issueAccessDeniedFor(r.Context(), restrictUser, prevIssue) {
-		writeError(w, http.StatusNotFound, "issue not found")
-		return
-	}
 	userID := requestUserID(r)
 	workspaceID := uuidToString(prevIssue.WorkspaceID)
 
@@ -2917,7 +2910,13 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	// both decide who can see the issue. Lock the row so concurrent updates
 	// serialize, re-check visibility under the lock (a concurrent write may
 	// have just removed the caller), then write both and commit.
-	issue, finalAdditional, assigneesAdded, assigneesRemoved, status, err := h.updateIssueTx(r.Context(), prevIssue, params, restrictUser, touchedAdditional, desiredAdditional)
+	_, setStart := rawFields["start_date"]
+	_, setDue := rawFields["due_date"]
+	_, setParent := rawFields["parent_issue_id"]
+	txRes, status, err := h.updateIssueTx(r.Context(), prevIssue, params, restrictUser, issueWriteFields{
+		AssigneeType: touchedType, AssigneeID: touchedID, StartDate: setStart, DueDate: setDue,
+		ParentIssueID: setParent, ProjectID: touchedProject, Additional: touchedAdditional,
+	}, desiredAdditional)
 	if err != nil {
 		slog.Warn("update issue failed", append(logger.RequestAttrs(r), "error", err, "issue_id", id, "workspace_id", workspaceID)...)
 		if status == http.StatusNotFound {
@@ -2927,6 +2926,11 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to update issue: "+err.Error())
 		return
 	}
+	// Diff against the row as it was under the lock, not the pre-lock read:
+	// that is the state this write actually replaced.
+	prevIssue = txRes.Prev
+	issue := txRes.Issue
+	finalAdditional, assigneesAdded, assigneesRemoved := txRes.Final, txRes.Added, txRes.Removed
 
 	if len(attachmentIDs) > 0 {
 		h.linkAttachmentsByIssueIDs(r.Context(), issue.ID, issue.WorkspaceID, attachmentIDs)
@@ -3667,11 +3671,22 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		issue, err := h.Queries.UpdateIssue(r.Context(), params)
+		// Same write path as UpdateIssue: lock, re-check visibility under the
+		// lock, keep fields this batch does not set from the locked row, and
+		// reconcile co-assignees in the same transaction.
+		_, batchSetStart := rawUpdates["start_date"]
+		_, batchSetDue := rawUpdates["due_date"]
+		_, batchSetParent := rawUpdates["parent_issue_id"]
+		txRes, _, err := h.updateIssueTx(r.Context(), prevIssue, params, batchRestrict, issueWriteFields{
+			AssigneeType: batchTouchedType, AssigneeID: batchTouchedID, StartDate: batchSetStart, DueDate: batchSetDue,
+			ParentIssueID: batchSetParent, ProjectID: batchTouchedProject,
+		}, nil)
 		if err != nil {
 			slog.Warn("batch update issue failed", "issue_id", issueID, "error", err)
 			continue
 		}
+		prevIssue = txRes.Prev
+		issue := txRes.Issue
 
 		prefix := h.getIssuePrefix(r.Context(), issue.WorkspaceID)
 		resp := issueToResponse(issue, prefix)
@@ -3683,11 +3698,22 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 		statusChanged := req.Updates.Status != nil && prevIssue.Status != issue.Status
 		priorityChanged := req.Updates.Priority != nil && prevIssue.Priority != issue.Priority
 
+		resp.AdditionalAssigneeIDs = &txRes.Final
+		// prev_assignee_* and assignees_removed let the subscriber cleanup
+		// and the realtime fanout find people this batch took off the issue.
 		h.publish(protocol.EventIssueUpdated, workspaceID, actorType, actorID, map[string]any{
-			"issue":            resp,
-			"assignee_changed": assigneeChanged,
-			"status_changed":   statusChanged,
-			"priority_changed": priorityChanged,
+			"issue":              resp,
+			"assignee_changed":   assigneeChanged,
+			"status_changed":     statusChanged,
+			"priority_changed":   priorityChanged,
+			"prev_assignee_type": textToPtr(prevIssue.AssigneeType),
+			"prev_assignee_id":   uuidToPtr(prevIssue.AssigneeID),
+			"prev_status":        prevIssue.Status,
+			"prev_priority":      prevIssue.Priority,
+			"assignees_added":    txRes.Added,
+			"assignees_removed":  txRes.Removed,
+			"creator_type":       prevIssue.CreatorType,
+			"creator_id":         uuidToString(prevIssue.CreatorID),
 		})
 
 		if assigneeChanged && !orchestrationOwned {
@@ -3786,6 +3812,7 @@ func (h *Handler) BatchDeleteIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	deleted := 0
+	deleteRestrict := h.issueVisibilityRestriction(r)
 	for _, issueID := range req.IssueIDs {
 		issueUUID, err := util.ParseUUID(issueID)
 		if err != nil {
@@ -3796,6 +3823,11 @@ func (h *Handler) BatchDeleteIssues(w http.ResponseWriter, r *http.Request) {
 			WorkspaceID: wsUUID,
 		})
 		if err != nil {
+			continue
+		}
+		// Same visibility gate as single delete: skip hidden issues exactly
+		// like unknown ids.
+		if h.issueAccessDeniedFor(r.Context(), deleteRestrict, issue) {
 			continue
 		}
 

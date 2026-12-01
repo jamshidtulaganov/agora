@@ -287,3 +287,16 @@ func TestReconcileAdditionalAssignees_PromotedMemberNotRemoved(t *testing.T) {
 		t.Fatalf("expected no added/removed, got added=%v removed=%v", added, removed)
 	}
 }
+
+// shareIssueWithMember makes a plain (restricted) member able to see an issue
+// by adding them as an additional assignee — without changing its creator or
+// primary assignee. Tests that exercise a guard behind the visibility gate use
+// it so the request reaches that guard instead of the gate's 404.
+func shareIssueWithMember(t *testing.T, issueID, userID string) {
+	t.Helper()
+	if _, err := testPool.Exec(context.Background(),
+		`INSERT INTO issue_assignee (issue_id, workspace_id, user_id)
+		 SELECT id, workspace_id, $2 FROM issue WHERE id = $1`, issueID, userID); err != nil {
+		t.Fatalf("share issue with member: %v", err)
+	}
+}

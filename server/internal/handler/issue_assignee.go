@@ -175,6 +175,18 @@ func reconcileAdditionalAssignees(
 	desired []pgtype.UUID,
 ) (final, added, removed []string, err error) {
 	primaryMember := issue.AssigneeType.Valid && issue.AssigneeType.String == "member" && issue.AssigneeID.Valid
+	if touched && primaryMember {
+		// The desired list was validated against the primary the request saw;
+		// under the lock the primary may be someone else. Never store the
+		// primary as an additional assignee too.
+		kept := make([]pgtype.UUID, 0, len(desired))
+		for _, id := range desired {
+			if id.Bytes != issue.AssigneeID.Bytes {
+				kept = append(kept, id)
+			}
+		}
+		desired = kept
+	}
 	if !touched {
 		rows, err := q.ListIssueAssigneesForIssues(ctx, []pgtype.UUID{issue.ID})
 		if err != nil {
@@ -216,31 +228,52 @@ func reconcileAdditionalAssignees(
 // taken under the row lock.
 var errIssueNotVisible = errors.New("issue not visible to requester")
 
+// issueWriteFields says which nullable issue columns the request set. The
+// rest are taken from the row as it is under the lock, so a concurrent update
+// that landed between the handler's first read and the lock is preserved
+// instead of being overwritten with the stale pre-lock value.
+type issueWriteFields struct {
+	AssigneeType, AssigneeID, StartDate, DueDate, ParentIssueID, ProjectID bool
+	// Additional: the request carried additional_assignee_ids (replace the
+	// co-assignee set with the desired list).
+	Additional bool
+}
+
+// issueTxResult is what updateIssueTx committed.
+type issueTxResult struct {
+	Prev    db.Issue // the row as locked, before this write
+	Issue   db.Issue // the row after this write
+	Final   []string // authoritative co-assignee list
+	Added   []string // co-assignees added
+	Removed []string // co-assignees who lost the issue
+}
+
 // updateIssueTx writes the issue row and reconciles its co-assignee set in one
 // transaction, under a row lock, re-checking the requester's visibility once
-// the lock is held. Returns the updated row, the authoritative co-assignee
-// list, the co-assignees added/removed, and on error an HTTP status hint
-// (404 when the issue vanished or is no longer visible, 500 otherwise).
+// the lock is held. Fields the request did not set are refreshed from the
+// locked row. On error it returns an HTTP status hint (404 when the issue
+// vanished or is no longer visible, 500 otherwise).
 func (h *Handler) updateIssueTx(
 	ctx context.Context,
 	prev db.Issue,
 	params db.UpdateIssueParams,
 	restrict pgtype.UUID,
-	touchedAdditional bool,
+	set issueWriteFields,
 	desiredAdditional []pgtype.UUID,
-) (issue db.Issue, final, added, removed []string, status int, err error) {
+) (res issueTxResult, status int, err error) {
 	tx, err := h.TxStarter.Begin(ctx)
 	if err != nil {
-		return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+		return res, http.StatusInternalServerError, err
 	}
 	defer tx.Rollback(ctx)
 	qtx := h.Queries.WithTx(tx)
 
-	if _, err := qtx.LockIssueForUpdate(ctx, db.LockIssueForUpdateParams{ID: prev.ID, WorkspaceID: prev.WorkspaceID}); err != nil {
+	locked, err := qtx.LockIssueForUpdate(ctx, db.LockIssueForUpdateParams{ID: prev.ID, WorkspaceID: prev.WorkspaceID})
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return db.Issue{}, nil, nil, nil, http.StatusNotFound, err
+			return res, http.StatusNotFound, err
 		}
-		return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+		return res, http.StatusInternalServerError, err
 	}
 	if restrict.Valid {
 		owned, err := qtx.IssueBelongsToUser(ctx, db.IssueBelongsToUserParams{
@@ -249,23 +282,42 @@ func (h *Handler) updateIssueTx(
 			UserID:      restrict,
 		})
 		if err != nil {
-			return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+			return res, http.StatusInternalServerError, err
 		}
 		if !owned {
-			return db.Issue{}, nil, nil, nil, http.StatusNotFound, errIssueNotVisible
+			return res, http.StatusNotFound, errIssueNotVisible
 		}
 	}
 
-	issue, err = qtx.UpdateIssue(ctx, params)
-	if err != nil {
-		return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+	if !set.AssigneeType {
+		params.AssigneeType = locked.AssigneeType
 	}
-	final, added, removed, err = reconcileAdditionalAssignees(ctx, qtx, issue, touchedAdditional, desiredAdditional)
+	if !set.AssigneeID {
+		params.AssigneeID = locked.AssigneeID
+	}
+	if !set.StartDate {
+		params.StartDate = locked.StartDate
+	}
+	if !set.DueDate {
+		params.DueDate = locked.DueDate
+	}
+	if !set.ParentIssueID {
+		params.ParentIssueID = locked.ParentIssueID
+	}
+	if !set.ProjectID {
+		params.ProjectID = locked.ProjectID
+	}
+
+	issue, err := qtx.UpdateIssue(ctx, params)
 	if err != nil {
-		return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+		return res, http.StatusInternalServerError, err
+	}
+	final, added, removed, err := reconcileAdditionalAssignees(ctx, qtx, issue, set.Additional, desiredAdditional)
+	if err != nil {
+		return res, http.StatusInternalServerError, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return db.Issue{}, nil, nil, nil, http.StatusInternalServerError, err
+		return res, http.StatusInternalServerError, err
 	}
-	return issue, final, added, removed, 0, nil
+	return issueTxResult{Prev: locked, Issue: issue, Final: final, Added: added, Removed: removed}, 0, nil
 }
