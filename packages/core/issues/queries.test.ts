@@ -10,6 +10,7 @@ import {
   PROJECT_GANTT_PAGE_LIMIT,
   childrenByParentsOptions,
   issueKeys,
+  myIssueListOptions,
   projectGanttIssuesOptions,
 } from "./queries";
 
@@ -211,5 +212,31 @@ describe("childrenByParentsOptions chunking", () => {
 
     expect(grouped.get("p-0")).toHaveLength(1);
     expect(grouped.get(lastId)).toHaveLength(1);
+  });
+});
+
+describe("myIssueListOptions status buckets", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("loads the board statuses by default and Cancelled only when asked", async () => {
+    const listIssues = vi.fn(async (_p: ListIssuesParams): Promise<ListIssuesResponse> => ({ issues: [], total: 0 }));
+    setApiInstance({ listIssues } as unknown as ApiClient);
+    const qc = new QueryClient();
+
+    await qc.fetchQuery(myIssueListOptions(WS_ID, "project:p1", { project_id: "p1" }));
+    const defaultStatuses = listIssues.mock.calls.map(([p]) => p.status);
+    expect(defaultStatuses).not.toContain("cancelled");
+
+    listIssues.mockClear();
+    const data = await qc.fetchQuery(
+      myIssueListOptions(WS_ID, "project:p1+cancelled", { project_id: "p1" }, undefined, undefined, [
+        "todo",
+        "cancelled",
+      ]),
+    );
+    expect(listIssues.mock.calls.map(([p]) => p.status)).toEqual(["todo", "cancelled"]);
+    expect(Object.keys(data.byStatus)).toEqual(["todo", "cancelled"]);
   });
 });
