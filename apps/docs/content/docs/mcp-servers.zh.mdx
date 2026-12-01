@@ -55,6 +55,8 @@ CLI 复用已保存的登录和服务器 URL。`--profile` 可选择独立配置
 
 只读模式会在服务端拒绝写入，即使客户端猜到了工具名。明确添加 `--allow-writes` 并重新连接后，才会提供 `create_issue`、`update_issue`、`comment_issue`。创建 issue 时若不指定状态，默认使用 `backlog`。
 
+`create_issue` 和 `update_issue` 支持 `additional_assignee_ids`：除主负责人外，一同负责该任务的工作区成员 ID 列表（ID 来自 `list_members`）。在 `update_issue` 中，这个列表会整体替换现有的协作负责人：请先用 `get_issue` 读取当前列表；传 `[]` 表示清空；不传则保持不变。
+
 <Callout type="warning">
 写入沿用登录用户的 Agora 权限，可能触发工作区自动化、智能体执行和通知。`--allow-writes` 授权整个 MCP 会话，不是逐次确认；请在客户端配置操作审批。写入失败后不要自动重试，应先查看 Agora，避免重复操作。服务不提供删除、凭据管理、shell 或任意 HTTP 请求工具。
 </Callout>

@@ -62,6 +62,8 @@ The default exposes **16 read-only tools** and rejects write calls even if a cli
 agora mcp serve --workspace-id YOUR_WORKSPACE_UUID --allow-writes
 ```
 
+`create_issue` and `update_issue` accept `additional_assignee_ids`, a list of workspace member IDs (from `list_members`) who share the task with its primary assignee. On `update_issue`, the list replaces the whole set. Read the current list with `get_issue` first, pass `[]` to clear it, or omit the field to leave it unchanged.
+
 <Callout type="warning">
 Writes use your existing Agora permissions and may trigger normal workspace automations, agent execution, and notifications. The flag enables writes for the entire MCP session; it is not per-action confirmation. Configure approvals in your MCP client. Never automatically retry a failed write: inspect Agora first because the request may already have succeeded. No delete, credential-management, shell, or arbitrary-HTTP tools are exposed.
 </Callout>
