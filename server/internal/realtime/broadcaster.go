@@ -11,7 +11,18 @@ const (
 	// ScopeDaemonRuntime routes daemon wakeup frames through the Redis relay.
 	// It is consumed by the daemon WebSocket hub, not by browser clients.
 	ScopeDaemonRuntime = "daemon_runtime"
+	// ScopeMember is one user's connections within one workspace (scope id
+	// from MemberScopeID). Server-joined at connect, never by client frames.
+	// Issue-scoped events go here, one member at a time, so the non-owner
+	// visibility gate holds on the WebSocket too: a member only receives an
+	// issue's content if they can see the issue.
+	ScopeMember = "member"
 )
+
+// MemberScopeID is the ScopeMember id for a user in a workspace.
+func MemberScopeID(workspaceID, userID string) string {
+	return workspaceID + ":" + userID
+}
 
 // Broadcaster is the abstraction every realtime event producer should depend
 // on instead of *Hub directly.

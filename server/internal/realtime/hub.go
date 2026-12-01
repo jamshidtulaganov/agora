@@ -322,6 +322,9 @@ func (h *Hub) Run() {
 			h.subscribe(client, ScopeWorkspace, client.workspaceID)
 			if client.userID != "" {
 				h.subscribe(client, ScopeUser, client.userID)
+				if client.workspaceID != "" {
+					h.subscribe(client, ScopeMember, MemberScopeID(client.workspaceID, client.userID))
+				}
 			}
 			slog.Info("ws client connected", "workspace_id", client.workspaceID, "user_id", client.userID, "total_clients", total)
 

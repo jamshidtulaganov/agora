@@ -414,3 +414,32 @@ func TestCheckOrigin(t *testing.T) {
 		})
 	}
 }
+
+// Every connection with a user and workspace joins its member scope at
+// connect time, so issue-scoped events can be delivered per member.
+func TestHub_MemberScopeAutoJoined(t *testing.T) {
+	hub, server := newTestHub(t)
+	defer server.Close()
+
+	conn := connectWS(t, server)
+	defer conn.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	msg := []byte(`{"type":"issue:updated","payload":{}}`)
+	hub.BroadcastToScope(ScopeMember, MemberScopeID(testWorkspaceID, testUserID), msg)
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, got, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if string(got) != string(msg) {
+		t.Fatalf("expected %s, got %s", msg, got)
+	}
+
+	// Another member's scope must not reach this connection.
+	hub.BroadcastToScope(ScopeMember, MemberScopeID(testWorkspaceID, "someone-else"), []byte(`{"type":"leak"}`))
+	conn.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+	if _, got, err := conn.ReadMessage(); err == nil {
+		t.Fatalf("received another member's frame: %s", got)
+	}
+}

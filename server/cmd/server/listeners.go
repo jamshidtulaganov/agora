@@ -52,7 +52,10 @@ func resolveAssigneeRecipient(queries *db.Queries, assigneeType, assigneeID stri
 // for a Redis-backed relay or a feature-flagged dual-write implementation
 // without touching any of the event listeners below. This is Phase 0 of the
 // horizontal-scaling plan tracked in MUL-1138.
-func registerListeners(bus *events.Bus, b realtime.Broadcaster) {
+// registerListeners wires the event bus to the realtime broadcaster. audience
+// (nil only in tests that do not exercise visibility) routes issue-scoped
+// events to the members allowed to see the issue; see issueAudience.
+func registerListeners(bus *events.Bus, b realtime.Broadcaster, audience *issueAudience) {
 	// Personal events should NOT be broadcast to the whole workspace.
 	personalEvents := map[string]bool{
 		protocol.EventInboxNew:           true,
@@ -238,6 +241,15 @@ func registerListeners(bus *events.Bus, b realtime.Broadcaster) {
 
 		if e.WorkspaceID != "" {
 			realtime.M.RecordEvent(e.Type)
+			if audience != nil {
+				if strings.HasPrefix(e.Type, "member:") {
+					audience.forget(e.WorkspaceID)
+				}
+				if route, ok := routeOf(e.Type, data); ok {
+					fanoutIssueEvent(b, audience, e, route, data)
+					return
+				}
+			}
 			b.BroadcastToWorkspace(e.WorkspaceID, data)
 		} else if strings.HasPrefix(e.Type, "daemon:") {
 			realtime.M.RecordEvent(e.Type)
@@ -245,4 +257,43 @@ func registerListeners(bus *events.Bus, b realtime.Broadcaster) {
 		}
 		// Otherwise drop — no global broadcast for non-daemon events without a workspace.
 	})
+}
+
+// fanoutIssueEvent delivers an issue-scoped event only to members who can see
+// the issue — the WebSocket side of the non-owner visibility gate. When every
+// member can see it, the plain workspace broadcast is used. Members the event
+// just took off the issue get an issue:deleted frame instead, so their client
+// evicts an issue it may no longer show.
+func fanoutIssueEvent(b realtime.Broadcaster, audience *issueAudience, e events.Event, route issueEventRouting, data []byte) {
+	fresh := e.Type == protocol.EventIssueCreated || e.Type == protocol.EventIssueUpdated
+	who := audience.resolve(context.Background(), e.WorkspaceID, route.issueID, fresh)
+	if who.all {
+		b.BroadcastToWorkspace(e.WorkspaceID, data)
+		return
+	}
+	can := make(map[string]bool, len(who.members))
+	for _, uid := range who.members {
+		can[uid] = true
+		b.BroadcastToScope(realtime.ScopeMember, realtime.MemberScopeID(e.WorkspaceID, uid), data)
+	}
+	if len(route.lostAccess) == 0 {
+		return
+	}
+	evict, err := json.Marshal(map[string]any{
+		"type":       protocol.EventIssueDeleted,
+		"payload":    map[string]any{"issue_id": route.issueID},
+		"actor_id":   e.ActorID,
+		"actor_type": e.ActorType,
+	})
+	if err != nil {
+		return
+	}
+	sent := map[string]bool{}
+	for _, uid := range route.lostAccess {
+		if can[uid] || sent[uid] {
+			continue
+		}
+		sent[uid] = true
+		b.BroadcastToScope(realtime.ScopeMember, realtime.MemberScopeID(e.WorkspaceID, uid), evict)
+	}
 }
