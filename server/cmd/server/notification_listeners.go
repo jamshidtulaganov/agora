@@ -328,6 +328,13 @@ func notifyIssueSubscribers(
 			continue
 		}
 
+		// Inbox items carry issue content (titles, comment bodies). A
+		// subscription can outlive access — e.g. someone taken off the issue
+		// by a path that did not clean it up — so check visibility now.
+		if !memberCanSeeIssue(ctx, queries, workspaceID, targetIssueID, subID) {
+			continue
+		}
+
 		item, err := queries.CreateInboxItem(ctx, db.CreateInboxItemParams{
 			WorkspaceID:   parseUUID(workspaceID),
 			RecipientType: "member",
@@ -382,6 +389,13 @@ func notifyDirect(
 ) {
 	// Skip if recipient is the actor
 	if recipientID == e.ActorID {
+		return
+	}
+
+	// Never deliver issue content to a member who cannot see the issue (an
+	// @mention of someone outside it, or a notice to a person just taken off
+	// it). Agents are exempt from the human visibility gate.
+	if recipientType == "member" && issueID != "" && !memberCanSeeIssue(ctx, queries, workspaceID, issueID, recipientID) {
 		return
 	}
 

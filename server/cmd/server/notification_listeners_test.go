@@ -84,7 +84,7 @@ func TestNotification_IssueCreated_AssigneeNotified(t *testing.T) {
 	bus := newNotificationBus(t, queries)
 
 	assigneeEmail := "notif-assignee-created@agora.dev"
-	assigneeID := createTestUser(t, assigneeEmail)
+	assigneeID := createNotifRecipient(t, assigneeEmail)
 	t.Cleanup(func() { cleanupTestUser(t, assigneeEmail) })
 
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -244,11 +244,11 @@ func TestNotification_StatusChanged(t *testing.T) {
 
 	// Create two extra users as subscribers
 	sub1Email := "notif-sub1-status@agora.dev"
-	sub1ID := createTestUser(t, sub1Email)
+	sub1ID := createNotifRecipient(t, sub1Email)
 	t.Cleanup(func() { cleanupTestUser(t, sub1Email) })
 
 	sub2Email := "notif-sub2-status@agora.dev"
-	sub2ID := createTestUser(t, sub2Email)
+	sub2ID := createNotifRecipient(t, sub2Email)
 	t.Cleanup(func() { cleanupTestUser(t, sub2Email) })
 
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -323,11 +323,11 @@ func TestNotification_CommentCreated(t *testing.T) {
 	bus := newNotificationBus(t, queries)
 
 	commenterEmail := "notif-commenter@agora.dev"
-	commenterID := createTestUser(t, commenterEmail)
+	commenterID := createNotifRecipient(t, commenterEmail)
 	t.Cleanup(func() { cleanupTestUser(t, commenterEmail) })
 
 	sub1Email := "notif-sub1-comment@agora.dev"
-	sub1ID := createTestUser(t, sub1Email)
+	sub1ID := createNotifRecipient(t, sub1Email)
 	t.Cleanup(func() { cleanupTestUser(t, sub1Email) })
 
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -403,13 +403,13 @@ func TestNotification_SystemCommentSkipsInboxAndMentions(t *testing.T) {
 
 	// Subscriber on the issue who would normally receive new_comment.
 	subEmail := "notif-system-comment-sub@agora.dev"
-	subID := createTestUser(t, subEmail)
+	subID := createNotifRecipient(t, subEmail)
 	t.Cleanup(func() { cleanupTestUser(t, subEmail) })
 
 	// A second member whose UUID we will smuggle into the system-comment
 	// body as a fake mention to prove the listener does not parse it.
 	targetEmail := "notif-system-comment-target@agora.dev"
-	targetID := createTestUser(t, targetEmail)
+	targetID := createNotifRecipient(t, targetEmail)
 	t.Cleanup(func() { cleanupTestUser(t, targetEmail) })
 
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -497,15 +497,15 @@ func TestNotification_AssigneeChanged(t *testing.T) {
 	bus := newNotificationBus(t, queries)
 
 	oldAssigneeEmail := "notif-old-assignee@agora.dev"
-	oldAssigneeID := createTestUser(t, oldAssigneeEmail)
+	oldAssigneeID := createNotifRecipient(t, oldAssigneeEmail)
 	t.Cleanup(func() { cleanupTestUser(t, oldAssigneeEmail) })
 
 	newAssigneeEmail := "notif-new-assignee@agora.dev"
-	newAssigneeID := createTestUser(t, newAssigneeEmail)
+	newAssigneeID := createNotifRecipient(t, newAssigneeEmail)
 	t.Cleanup(func() { cleanupTestUser(t, newAssigneeEmail) })
 
 	bystanderEmail := "notif-bystander@agora.dev"
-	bystanderID := createTestUser(t, bystanderEmail)
+	bystanderID := createNotifRecipient(t, bystanderEmail)
 	t.Cleanup(func() { cleanupTestUser(t, bystanderEmail) })
 
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -676,7 +676,7 @@ func TestNotification_PriorityChanged(t *testing.T) {
 	bus := newNotificationBus(t, queries)
 
 	sub1Email := "notif-sub1-priority@agora.dev"
-	sub1ID := createTestUser(t, sub1Email)
+	sub1ID := createNotifRecipient(t, sub1Email)
 	t.Cleanup(func() { cleanupTestUser(t, sub1Email) })
 
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -741,7 +741,7 @@ func TestNotification_DueDateChanged(t *testing.T) {
 	bus := newNotificationBus(t, queries)
 
 	sub1Email := "notif-sub1-duedate@agora.dev"
-	sub1ID := createTestUser(t, sub1Email)
+	sub1ID := createNotifRecipient(t, sub1Email)
 	t.Cleanup(func() { cleanupTestUser(t, sub1Email) })
 
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -802,7 +802,7 @@ func TestNotification_StartDateChanged(t *testing.T) {
 	bus := newNotificationBus(t, queries)
 
 	sub1Email := "notif-sub1-startdate@agora.dev"
-	sub1ID := createTestUser(t, sub1Email)
+	sub1ID := createNotifRecipient(t, sub1Email)
 	t.Cleanup(func() { cleanupTestUser(t, sub1Email) })
 
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -862,7 +862,7 @@ func TestNotification_ParentBubble_StatusChanged(t *testing.T) {
 	bus := newNotificationBus(t, queries)
 
 	parentSubEmail := "notif-parent-sub-status@agora.dev"
-	parentSubID := createTestUser(t, parentSubEmail)
+	parentSubID := createNotifRecipient(t, parentSubEmail)
 	t.Cleanup(func() { cleanupTestUser(t, parentSubEmail) })
 
 	parentID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -924,11 +924,11 @@ func TestNotification_ParentBubble_NewCommentSuppressed(t *testing.T) {
 	bus := newNotificationBus(t, queries)
 
 	commenterEmail := "notif-parent-bubble-commenter@agora.dev"
-	commenterID := createTestUser(t, commenterEmail)
+	commenterID := createNotifRecipient(t, commenterEmail)
 	t.Cleanup(func() { cleanupTestUser(t, commenterEmail) })
 
 	parentSubEmail := "notif-parent-sub-comment@agora.dev"
-	parentSubID := createTestUser(t, parentSubEmail)
+	parentSubID := createNotifRecipient(t, parentSubEmail)
 	t.Cleanup(func() { cleanupTestUser(t, parentSubEmail) })
 
 	parentID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -976,7 +976,7 @@ func TestNotification_ParentBubble_PriorityChangeSuppressed(t *testing.T) {
 	bus := newNotificationBus(t, queries)
 
 	parentSubEmail := "notif-parent-sub-priority@agora.dev"
-	parentSubID := createTestUser(t, parentSubEmail)
+	parentSubID := createNotifRecipient(t, parentSubEmail)
 	t.Cleanup(func() { cleanupTestUser(t, parentSubEmail) })
 
 	parentID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -1082,7 +1082,7 @@ func TestNotification_StatusChange_ArchivesStaleTaskFailed(t *testing.T) {
 	bus := newNotificationBus(t, queries)
 
 	subEmail := "notif-archive-task-failed-sub@agora.dev"
-	subID := createTestUser(t, subEmail)
+	subID := createNotifRecipient(t, subEmail)
 	t.Cleanup(func() { cleanupTestUser(t, subEmail) })
 
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -1276,5 +1276,73 @@ func TestNotification_StatusChange_ReopenSurfacesNewTaskFailed(t *testing.T) {
 	}
 	if archived != 1 {
 		t.Fatalf("expected 1 archived task_failed row preserved from prior cycle, got %d", archived)
+	}
+}
+
+// createNotifRecipient creates a user who is a workspace OWNER. Inbox delivery
+// applies the non-owner visibility gate (memberCanSeeIssue); these tests are
+// about who gets notified for which event, so recipients see every issue.
+// The gate itself is covered by TestNotification_SkipsMembersWhoCannotSeeIssue.
+func createNotifRecipient(t *testing.T, email string) string {
+	t.Helper()
+	userID := createTestUser(t, email)
+	if _, err := testPool.Exec(context.Background(),
+		`INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
+		testWorkspaceID, userID); err != nil {
+		t.Fatalf("add owner membership: %v", err)
+	}
+	return userID
+}
+
+// A subscriber who cannot see the issue (plain member, not its owner) gets no
+// inbox item — comment bodies and titles must not reach them — while an
+// owner subscriber still does.
+func TestNotification_SkipsMembersWhoCannotSeeIssue(t *testing.T) {
+	queries := db.New(testPool)
+	bus := newNotificationBus(t, queries)
+
+	ownerSub := createNotifRecipient(t, "notif-visible-owner@agora.dev")
+	t.Cleanup(func() { cleanupTestUser(t, "notif-visible-owner@agora.dev") })
+	hiddenSub := createTestUser(t, "notif-hidden-member@agora.dev")
+	t.Cleanup(func() { cleanupTestUser(t, "notif-hidden-member@agora.dev") })
+	if _, err := testPool.Exec(context.Background(),
+		`INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'member')`,
+		testWorkspaceID, hiddenSub); err != nil {
+		t.Fatalf("add member: %v", err)
+	}
+
+	issueID := createTestIssue(t, testWorkspaceID, testUserID)
+	t.Cleanup(func() {
+		cleanupInboxForIssue(t, issueID)
+		cleanupTestIssue(t, issueID)
+	})
+	for _, uid := range []string{ownerSub, hiddenSub} {
+		if err := queries.AddIssueSubscriber(context.Background(), db.AddIssueSubscriberParams{
+			IssueID: util.MustParseUUID(issueID), UserType: "member", UserID: util.MustParseUUID(uid), Reason: "manual",
+		}); err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+	}
+
+	bus.Publish(events.Event{
+		Type:        protocol.EventIssueUpdated,
+		WorkspaceID: testWorkspaceID,
+		ActorType:   "member",
+		ActorID:     testUserID,
+		Payload: map[string]any{
+			"issue": handler.IssueResponse{
+				ID: issueID, WorkspaceID: testWorkspaceID, Title: "hidden title", Status: "done",
+				CreatorType: "member", CreatorID: testUserID,
+			},
+			"status_changed": true,
+			"prev_status":    "todo",
+		},
+	})
+
+	if items := inboxItemsForRecipient(t, queries, ownerSub); len(items) != 1 {
+		t.Fatalf("owner subscriber: expected 1 inbox item, got %d", len(items))
+	}
+	if items := inboxItemsForRecipient(t, queries, hiddenSub); len(items) != 0 {
+		t.Fatalf("subscriber who cannot see the issue got %d inbox items", len(items))
 	}
 }

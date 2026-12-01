@@ -214,16 +214,47 @@ func addSubscriber(bus *events.Bus, queries *db.Queries, workspaceID, issueID, u
 	})
 }
 
+// memberCanSeeIssue applies the non-owner visibility gate to a notification
+// recipient: workspace owners see every issue; anyone else only issues they
+// own (IssueBelongsToUser). Fails closed — a lookup error, or someone who is
+// no longer a member, means "cannot see".
+func memberCanSeeIssue(ctx context.Context, queries *db.Queries, workspaceID, issueID, userID string) bool {
+	wsUUID, err := util.ParseUUID(workspaceID)
+	if err != nil {
+		return false
+	}
+	issueUUID, err := util.ParseUUID(issueID)
+	if err != nil {
+		return false
+	}
+	userUUID, err := util.ParseUUID(userID)
+	if err != nil {
+		return false
+	}
+	member, err := queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
+		UserID:      userUUID,
+		WorkspaceID: wsUUID,
+	})
+	if err != nil {
+		return false
+	}
+	if member.Role == "owner" {
+		return true
+	}
+	visible, err := queries.IssueBelongsToUser(ctx, db.IssueBelongsToUserParams{
+		IssueID:     issueUUID,
+		WorkspaceID: wsUUID,
+		UserID:      userUUID,
+	})
+	return err == nil && visible
+}
+
 // dropSubscriptionIfHidden removes a member's issue subscription when the
 // non-owner visibility gate no longer lets them see the issue. Workspace
 // owners see everything and keep theirs. A lookup error removes the
 // subscription (fail closed: a missed notification beats leaking content).
 func dropSubscriptionIfHidden(bus *events.Bus, queries *db.Queries, workspaceID, issueID, userID string) {
 	ctx := context.Background()
-	wsUUID, err := util.ParseUUID(workspaceID)
-	if err != nil {
-		return
-	}
 	issueUUID, err := util.ParseUUID(issueID)
 	if err != nil {
 		return
@@ -232,17 +263,7 @@ func dropSubscriptionIfHidden(bus *events.Bus, queries *db.Queries, workspaceID,
 	if err != nil {
 		return
 	}
-	if member, err := queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
-		UserID:      userUUID,
-		WorkspaceID: wsUUID,
-	}); err == nil && member.Role == "owner" {
-		return
-	}
-	if visible, err := queries.IssueBelongsToUser(ctx, db.IssueBelongsToUserParams{
-		IssueID:     issueUUID,
-		WorkspaceID: wsUUID,
-		UserID:      userUUID,
-	}); err == nil && visible {
+	if memberCanSeeIssue(ctx, queries, workspaceID, issueID, userID) {
 		return
 	}
 	n, err := queries.RemoveIssueSubscriberReturning(ctx, db.RemoveIssueSubscriberReturningParams{
