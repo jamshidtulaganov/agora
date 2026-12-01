@@ -193,6 +193,34 @@ describe("IssueSchema (via ListIssuesResponseSchema)", () => {
     };
     expect(ListIssuesResponseSchema.safeParse(payload).success).toBe(true);
   });
+
+  it("keeps additional_assignee_ids when well-formed", () => {
+    const payload = {
+      issues: [{ ...baseIssue, additional_assignee_ids: ["u-1", "u-2"] }],
+      total: 1,
+    };
+    const parsed = ListIssuesResponseSchema.parse(payload);
+    expect(parsed.issues[0]?.additional_assignee_ids).toEqual(["u-1", "u-2"]);
+  });
+
+  it("leaves additional_assignee_ids absent on an older backend", () => {
+    const parsed = ListIssuesResponseSchema.parse({ issues: [baseIssue], total: 1 });
+    expect(parsed.issues[0]?.additional_assignee_ids).toBeUndefined();
+  });
+
+  it.each([
+    ["null", null],
+    ["a string", "u-1"],
+    ["an array with non-strings", ["u-1", 7]],
+  ])("degrades malformed additional_assignee_ids (%s) to absent without failing the list", (_label, bad) => {
+    const res = ListIssuesResponseSchema.safeParse({
+      issues: [{ ...baseIssue, additional_assignee_ids: bad }],
+      total: 1,
+    });
+    expect(res.success).toBe(true);
+    expect(res.success && res.data.issues).toHaveLength(1);
+    expect(res.success && res.data.issues[0]?.additional_assignee_ids).toBeUndefined();
+  });
 });
 
 // The duplicate-issue branch in create-issue.tsx feeds ApiError.body

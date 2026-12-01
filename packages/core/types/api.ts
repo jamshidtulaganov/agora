@@ -10,6 +10,8 @@ export interface CreateIssueRequest {
   priority?: IssuePriority;
   assignee_type?: IssueAssigneeType;
   assignee_id?: string;
+  /** Extra member assignees (user ids) beside the primary assignee. */
+  additional_assignee_ids?: string[];
   parent_issue_id?: string;
   project_id?: string;
   start_date?: string;
@@ -30,6 +32,8 @@ export interface UpdateIssueRequest {
   priority?: IssuePriority;
   assignee_type?: IssueAssigneeType | null;
   assignee_id?: string | null;
+  /** Replaces the issue's extra member assignees (user ids). Omit to keep. */
+  additional_assignee_ids?: string[];
   position?: number;
   start_date?: string | null;
   due_date?: string | null;

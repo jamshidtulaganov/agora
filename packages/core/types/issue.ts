@@ -57,6 +57,11 @@ export interface Issue {
   // DETAIL-ONLY: only the single-issue GET attaches it; list/broadcast paths
   // omit it (resolving per-row would N+1), so treat absent as "unknown".
   orchestrator_agent_id?: string | null;
+  // Extra workspace members (user ids) who share this issue with the primary
+  // assignee above. The primary alone drives agent/squad dispatch; these are
+  // people only. Absent on paths that don't load it — treat absent as
+  // "unknown, keep the cached value", an empty array as "none".
+  additional_assignee_ids?: string[];
   position: number;
   // Calendar days as date-only "YYYY-MM-DD" (no time, no timezone). Use the
   // helpers in @agora/core/issues/date to format/compare — never `new Date()`
