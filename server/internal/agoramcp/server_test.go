@@ -117,6 +117,8 @@ func TestAPIRequests(t *testing.T) {
 		{"list_issues", `{"limit":10,"offset":20,"project_id":"` + issueID + `"}`, "GET", "/api/issues?limit=10&offset=20&project_id=" + issueID + "&workspace_id=" + workspaceID, ""},
 		{"search_issues", `{"query":"a & b","include_closed":true}`, "GET", "/api/issues/search?include_closed=true&limit=20&offset=0&q=a+%26+b&workspace_id=" + workspaceID, ""},
 		{"get_issue", `{"issue_id":"` + issueID + `"}`, "GET", "/api/issues/" + issueID, ""},
+		{"list_project_statuses", `{"project_id":"` + issueID + `"}`, "GET", "/api/projects/" + issueID + "/statuses", ""},
+		{"update_issue", `{"issue_id":"` + issueID + `","custom_status_id":"` + workspaceID + `"}`, "PUT", "/api/issues/" + issueID, `{"custom_status_id":"` + workspaceID + `"}`},
 		{"list_comments", `{"issue_id":"` + issueID + `"}`, "GET", "/api/issues/" + issueID + "/comments?recent=50", ""},
 		{"list_comments", `{"issue_id":"` + issueID + `","comment_id":"` + issueID + `","limit":3}`, "GET", "/api/issues/" + issueID + "/comments?tail=3&thread=" + issueID, ""},
 		{"summarize_comments", `{"issue_id":"` + issueID + `"}`, "POST", "/api/issues/" + issueID + "/comments/summarize", ""},

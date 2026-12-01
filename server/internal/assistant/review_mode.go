@@ -60,6 +60,7 @@ func ReviewToolAllowed(name string) bool {
 	switch name {
 	case ToolListWorkspaces, ToolListMyIssues, ToolListIssues, ToolSearchIssues,
 		ToolGetIssue, ToolListComments, ToolListProjects, ToolGetProject,
+		ToolListProjectStatuses,
 		ToolListSprints, ToolListLabels, ToolListAgents, ToolListSquads,
 		ToolListMembers, ToolListRuntimes, ToolListSkills, ToolListAutopilots,
 		ToolListAutomations, ToolListIntegrations, ToolListImportConnections,

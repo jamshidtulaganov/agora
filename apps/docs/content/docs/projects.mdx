@@ -42,6 +42,16 @@ The lead is the person — or agent — accountable for the project. It's a soft
 - A workspace member (human teammate)
 - An [agent](/agents) — useful when the project's work is mostly delegated to an agent (e.g., "Weekly bug triage" led by a triage agent)
 
+## Project statuses
+
+Every project shows the standard stages: `backlog`, `todo`, `in_progress`, `in_review` and `done`. `blocked` and `cancelled` still exist, but they stay hidden on a project until an owner or admin turns them on. Issues already in a hidden status keep it.
+
+Owners and admins can also add **custom statuses** from the project's **Statuses** section, for example "Waiting for client". Each custom status works like one standard stage that you pick when you add it. Agents, reviews and automations treat an issue in "Waiting for client" (on `in_progress`) exactly like an `in_progress` issue. On the project board, each custom status gets its own column next to its stage.
+
+- Rename a custom status at any time. Its stage is fixed; to change it, add a new status and delete the old one.
+- Deleting a custom status moves its issues back to its stage.
+- Moving an issue to a different stage, or to another project, takes it out of the custom status.
+
 ## Next
 
 - [Issues](/issues) — the unit of work that lives inside projects

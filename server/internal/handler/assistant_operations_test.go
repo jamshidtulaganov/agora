@@ -190,6 +190,12 @@ func TestAssistantDestructiveToolsParkAPendingOperation(t *testing.T) {
 	leaderAgentID := newAssistantTestAgent(t, ws, leaderRuntimeID, "Squad leader", "workspace", user)
 	squadID := newAssistantTestSquad(t, ws, user, leaderAgentID, "Keep squad")
 	knowledgeDocID := newAssistantTestKnowledgeDoc(t, ws, user, "Keep doc")
+	var projectStatusID string
+	if err := testPool.QueryRow(context.Background(),
+		`INSERT INTO project_status (workspace_id, project_id, name, base_status) VALUES ($1, $2, 'Keep status', 'in_progress') RETURNING id`,
+		ws, projectID).Scan(&projectStatusID); err != nil {
+		t.Fatalf("create project status: %v", err)
+	}
 	// An import needs a sealed connection and a job with a plan on it before
 	// confirm_import has anything to bind to — the card names the plan's own
 	// counts, so there has to be a plan.
@@ -202,17 +208,18 @@ func TestAssistantDestructiveToolsParkAPendingOperation(t *testing.T) {
 		args         string
 		table, rowID string
 	}{
-		assistant.ToolDeleteIssue:      {`{"workspace_id":"` + ws + `","ref":"PRK-1"}`, "issue", issueID},
-		assistant.ToolDeleteProject:    {`{"workspace_id":"` + ws + `","project":"Keep me"}`, "project", projectID},
-		assistant.ToolDeleteSprint:     {`{"workspace_id":"` + ws + `","sprint":"Keep sprint"}`, "sprint", sprintID},
-		assistant.ToolDeleteLabel:      {`{"workspace_id":"` + ws + `","label":"keep"}`, "issue_label", labelID},
-		assistant.ToolDeleteComment:    {`{"workspace_id":"` + ws + `","comment_id":"` + commentID + `"}`, "comment", commentID},
-		assistant.ToolRemoveMember:     {`{"workspace_id":"` + ws + `","user_id":"` + victim + `"}`, "member", ""},
-		assistant.ToolLeaveWorkspace:   {`{"workspace_id":"` + ws + `"}`, "workspace", ws},
-		assistant.ToolDeleteWorkspace:  {`{"workspace_id":"` + ws + `"}`, "workspace", ws},
-		assistant.ToolDeleteAutomation: {`{"workspace_id":"` + ws + `","automation":"Keep rule"}`, "automation", automationID},
-		assistant.ToolDeleteSquad:      {`{"workspace_id":"` + ws + `","squad":"Keep squad"}`, "squad", squadID},
-		assistant.ToolDeleteKnowledge:  {`{"workspace_id":"` + ws + `","doc_id":"` + knowledgeDocID + `"}`, "knowledge_doc", knowledgeDocID},
+		assistant.ToolDeleteIssue:         {`{"workspace_id":"` + ws + `","ref":"PRK-1"}`, "issue", issueID},
+		assistant.ToolDeleteProject:       {`{"workspace_id":"` + ws + `","project":"Keep me"}`, "project", projectID},
+		assistant.ToolDeleteSprint:        {`{"workspace_id":"` + ws + `","sprint":"Keep sprint"}`, "sprint", sprintID},
+		assistant.ToolDeleteLabel:         {`{"workspace_id":"` + ws + `","label":"keep"}`, "issue_label", labelID},
+		assistant.ToolDeleteComment:       {`{"workspace_id":"` + ws + `","comment_id":"` + commentID + `"}`, "comment", commentID},
+		assistant.ToolRemoveMember:        {`{"workspace_id":"` + ws + `","user_id":"` + victim + `"}`, "member", ""},
+		assistant.ToolLeaveWorkspace:      {`{"workspace_id":"` + ws + `"}`, "workspace", ws},
+		assistant.ToolDeleteWorkspace:     {`{"workspace_id":"` + ws + `"}`, "workspace", ws},
+		assistant.ToolDeleteAutomation:    {`{"workspace_id":"` + ws + `","automation":"Keep rule"}`, "automation", automationID},
+		assistant.ToolDeleteSquad:         {`{"workspace_id":"` + ws + `","squad":"Keep squad"}`, "squad", squadID},
+		assistant.ToolDeleteKnowledge:     {`{"workspace_id":"` + ws + `","doc_id":"` + knowledgeDocID + `"}`, "knowledge_doc", knowledgeDocID},
+		assistant.ToolDeleteProjectStatus: {`{"workspace_id":"` + ws + `","project":"Keep me","status":"Keep status"}`, "project_status", projectStatusID},
 		// An import destroys nothing, but it writes thousands of rows on one
 		// click — so it parks a card exactly like the deletes above, and the
 		// job must still be waiting when the card is raised.
