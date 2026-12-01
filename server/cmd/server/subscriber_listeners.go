@@ -6,6 +6,7 @@ import (
 
 	"github.com/jamshidtulaganov/agora/server/internal/events"
 	"github.com/jamshidtulaganov/agora/server/internal/handler"
+	"github.com/jamshidtulaganov/agora/server/internal/util"
 	db "github.com/jamshidtulaganov/agora/server/pkg/db/generated"
 	"github.com/jamshidtulaganov/agora/server/pkg/protocol"
 )
@@ -79,6 +80,23 @@ func registerSubscriberListeners(bus *events.Bus, queries *db.Queries) {
 		if added, _ := payload["assignees_added"].([]string); len(added) > 0 {
 			for _, uid := range added {
 				addSubscriber(bus, queries, e.WorkspaceID, issue.ID, "member", uid, "assignee")
+			}
+		}
+
+		// People taken off the issue (co-assignees removed, or a member who
+		// lost the primary assignment) keep receiving comment and status
+		// notifications through their subscription — which carry issue
+		// content. Drop the subscription when they can no longer see the issue.
+		if removed, _ := payload["assignees_removed"].([]string); len(removed) > 0 {
+			for _, uid := range removed {
+				dropSubscriptionIfHidden(bus, queries, e.WorkspaceID, issue.ID, uid)
+			}
+		}
+		if assigneeChanged, _ := payload["assignee_changed"].(bool); assigneeChanged {
+			prevType, _ := payload["prev_assignee_type"].(*string)
+			prevID, _ := payload["prev_assignee_id"].(*string)
+			if prevType != nil && *prevType == "member" && prevID != nil {
+				dropSubscriptionIfHidden(bus, queries, e.WorkspaceID, issue.ID, *prevID)
 			}
 		}
 
@@ -192,6 +210,60 @@ func addSubscriber(bus *events.Bus, queries *db.Queries, workspaceID, issueID, u
 			"user_type": userType,
 			"user_id":   userID,
 			"reason":    reason,
+		},
+	})
+}
+
+// dropSubscriptionIfHidden removes a member's issue subscription when the
+// non-owner visibility gate no longer lets them see the issue. Workspace
+// owners see everything and keep theirs. A lookup error removes the
+// subscription (fail closed: a missed notification beats leaking content).
+func dropSubscriptionIfHidden(bus *events.Bus, queries *db.Queries, workspaceID, issueID, userID string) {
+	ctx := context.Background()
+	wsUUID, err := util.ParseUUID(workspaceID)
+	if err != nil {
+		return
+	}
+	issueUUID, err := util.ParseUUID(issueID)
+	if err != nil {
+		return
+	}
+	userUUID, err := util.ParseUUID(userID)
+	if err != nil {
+		return
+	}
+	if member, err := queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
+		UserID:      userUUID,
+		WorkspaceID: wsUUID,
+	}); err == nil && member.Role == "owner" {
+		return
+	}
+	if visible, err := queries.IssueBelongsToUser(ctx, db.IssueBelongsToUserParams{
+		IssueID:     issueUUID,
+		WorkspaceID: wsUUID,
+		UserID:      userUUID,
+	}); err == nil && visible {
+		return
+	}
+	n, err := queries.RemoveIssueSubscriberReturning(ctx, db.RemoveIssueSubscriberReturningParams{
+		IssueID:  issueUUID,
+		UserType: "member",
+		UserID:   userUUID,
+	})
+	if err != nil {
+		slog.Error("failed to drop hidden issue subscriber", "issue_id", issueID, "user_id", userID, "error", err)
+		return
+	}
+	if n == 0 {
+		return
+	}
+	bus.Publish(events.Event{
+		Type:        protocol.EventSubscriberRemoved,
+		WorkspaceID: workspaceID,
+		Payload: map[string]any{
+			"issue_id":  issueID,
+			"user_type": "member",
+			"user_id":   userID,
 		},
 	})
 }
